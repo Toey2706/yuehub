@@ -913,8 +913,23 @@ end)
 -- ===== LOGIC =====
 
 local function clickButton(btn)
-    pcall(function() for _, conn in pairs(getconnections(btn.MouseButton1Click)) do conn:Fire() end end)
-    pcall(function() for _, conn in pairs(getconnections(btn.Activated)) do conn:Fire() end end)
+    local signals = {"MouseButton1Click", "Activated", "MouseButton1Down", "MouseButton1Up"}
+    for _, sigName in ipairs(signals) do
+        pcall(function()
+            local sig = btn[sigName]
+            if sig and getconnections then
+                for _, conn in pairs(getconnections(sig)) do
+                    pcall(function() conn:Fire() end)
+                    pcall(function() conn:Fire(Enum.UserInputType.MouseButton1) end)
+                end
+            end
+        end)
+        pcall(function()
+            if firesignal and btn[sigName] then
+                firesignal(btn[sigName])
+            end
+        end)
+    end
 end
 
 local function findRemote(keywords)
@@ -977,33 +992,46 @@ local function findPartyInviteGui()
     return nil
 end
 
+local function getAncestorNames(btn)
+    local names = {}
+    local current = btn.Parent
+    for _ = 1, 5 do
+        if not current then break end
+        for _, lbl in pairs(current:GetDescendants()) do
+            if lbl:IsA("TextLabel") then
+                local t = lbl.Text or ""
+                local tl = t:lower()
+                if t:len() >= 3 and not tl:find("invite") and not tl:find("members") and not tl:find("party") then
+                    local clean = t:gsub("^@", ""):gsub("%s+", "")
+                    table.insert(names, clean)
+                end
+            end
+        end
+        if #names > 0 then return names end
+        current = current.Parent
+    end
+    return names
+end
+
 local function clickInviteForName(targetName)
-    local root = player.PlayerGui
-    for _, desc in pairs(root:GetDescendants()) do
+    local target = targetName:lower()
+    for _, desc in pairs(player.PlayerGui:GetDescendants()) do
         if not (desc:IsA("TextButton") or desc:IsA("ImageButton")) then continue end
         local btnTxt = ""
         pcall(function()
             local tl = desc:FindFirstChildOfClass("TextLabel")
-            btnTxt = (tl and tl.Text or desc.Text or ""):lower()
+            btnTxt = (tl and tl.Text or (desc:IsA("TextButton") and desc.Text) or ""):lower()
         end)
-        if btnTxt == "invite" or btnTxt:find("^invite$") or btnTxt:find("invite") then
-            local parent = desc.Parent
-            if not parent then continue end
-            local foundName = false
-            for _, lbl in pairs(parent:GetDescendants()) do
-                if lbl:IsA("TextLabel") then
-                    local t = lbl.Text or ""
-                    local clean = t:gsub("^@", ""):lower()
-                    if clean == targetName:lower() or clean:find(targetName:lower(), 1, true) then
-                        foundName = true
-                        break
-                    end
+        local nameMatch = (desc.Name or ""):lower():find("invite")
+        if btnTxt:find("invite") or nameMatch then
+            local names = getAncestorNames(desc)
+            for _, nm in ipairs(names) do
+                local nmLow = nm:lower()
+                if nmLow == target or nmLow:find(target, 1, true) or target:find(nmLow, 1, true) then
+                    humanWait(0.4, 1.0)
+                    clickButton(desc)
+                    return true
                 end
-            end
-            if foundName then
-                humanWait(0.4, 1.0)
-                clickButton(desc)
-                return true
             end
         end
     end
