@@ -403,18 +403,8 @@ local partyReceivedSignal = RS:WaitForChild("endpoints"):WaitForChild("server_to
 function clickInviteForName(targetName)
     local target = Players:FindFirstChild(targetName)
     if not target then return false end
-    local attempts = {
-        function() partyInviteRemote:FireServer(target) end,
-        function() partyInviteRemote:FireServer(target.Name) end,
-        function() partyInviteRemote:FireServer(target.UserId) end,
-        function() partyInviteRemote:FireServer({player = target}) end,
-        function() partyInviteRemote:FireServer({target = target}) end,
-    }
-    for _, fn in ipairs(attempts) do
-        local ok = pcall(fn)
-        if ok then return true end
-    end
-    return false
+    local ok = pcall(function() partyInviteRemote:InvokeServer(target) end)
+    return ok
 end
 
 partyReceivedSignal.OnClientEvent:Connect(function(...)
@@ -447,13 +437,7 @@ partyReceivedSignal.OnClientEvent:Connect(function(...)
     if accept and canFire("accept", 10) then
         humanWait(0.6, 1.4)
         local p = Players:FindFirstChild(fromName)
-        local attempts = {
-            function() partyRespondRemote:FireServer(p, true) end,
-            function() partyRespondRemote:FireServer(fromName, true) end,
-            function() partyRespondRemote:FireServer(p) end,
-            function() partyRespondRemote:FireServer({from = p, accept = true}) end,
-        }
-        for _, fn in ipairs(attempts) do pcall(fn) end
+        pcall(function() partyRespondRemote:InvokeServer(p, true) end)
         Fluent:Notify({ Title = "Yue Hub", Content = "Accepted invite from " .. fromName, Duration = 3 })
     end
 end)
