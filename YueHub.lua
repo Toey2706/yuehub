@@ -963,39 +963,110 @@ game:GetService("GuiService").ErrorMessageChanged:Connect(function(msg)
     end
 end)
 
--- Invite logic
+local function findPartyInviteGui()
+    for _, gui in pairs(player.PlayerGui:GetDescendants()) do
+        if (gui:IsA("Frame") or gui:IsA("ScrollingFrame")) then
+            local txt = ""
+            for _, lbl in pairs(gui:GetDescendants()) do
+                if lbl:IsA("TextLabel") and lbl.Text and lbl.Text:lower():find("party invite") then
+                    return gui.Parent
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function clickInviteForName(targetName)
+    local root = player.PlayerGui
+    for _, desc in pairs(root:GetDescendants()) do
+        if not (desc:IsA("TextButton") or desc:IsA("ImageButton")) then continue end
+        local btnTxt = ""
+        pcall(function()
+            local tl = desc:FindFirstChildOfClass("TextLabel")
+            btnTxt = (tl and tl.Text or desc.Text or ""):lower()
+        end)
+        if btnTxt == "invite" or btnTxt:find("^invite$") or btnTxt:find("invite") then
+            local parent = desc.Parent
+            if not parent then continue end
+            local foundName = false
+            for _, lbl in pairs(parent:GetDescendants()) do
+                if lbl:IsA("TextLabel") then
+                    local t = lbl.Text or ""
+                    local clean = t:gsub("^@", ""):lower()
+                    if clean == targetName:lower() or clean:find(targetName:lower(), 1, true) then
+                        foundName = true
+                        break
+                    end
+                end
+            end
+            if foundName then
+                humanWait(0.4, 1.0)
+                clickButton(desc)
+                return true
+            end
+        end
+    end
+    return false
+end
+
 local function inviteTarget(targetPlayer)
     if not canFire("send_invite_" .. targetPlayer.Name, 3) then return false end
+    if clickInviteForName(targetPlayer.Name) then return true end
     local candidates = {}
     for _, kw in ipairs({"invite", "sendinvite", "partyinvite", "invitetoparty"}) do
         for _, r in ipairs(findAllRemotes({kw})) do
             table.insert(candidates, r)
         end
     end
-    if #candidates == 0 then return false end
     for _, r in ipairs(candidates) do
         pcall(function() r:FireServer(targetPlayer) end)
         pcall(function() r:FireServer(targetPlayer.Name) end)
         pcall(function() r:FireServer(targetPlayer.UserId) end)
     end
-    return true
+    return #candidates > 0
+end
+
+local function openPartyMenu()
+    for _, gui in pairs(player.PlayerGui:GetDescendants()) do
+        if not (gui:IsA("TextButton") or gui:IsA("ImageButton")) then continue end
+        local txt = ""
+        pcall(function()
+            local tl = gui:FindFirstChildOfClass("TextLabel")
+            txt = (tl and tl.Text or gui.Text or ""):lower()
+        end)
+        local nm = (gui.Name or ""):lower()
+        if (txt:find("party") or nm:find("party")) and gui.Visible then
+            local parent = gui.Parent
+            if parent and parent:IsA("Frame") then
+                clickButton(gui)
+                return true
+            end
+        end
+    end
+    return false
 end
 
 inviteAllBtn.MouseButton1Click:Connect(function()
-    local count = 0
-    for _, name in ipairs(CONFIG.PickedPlayers) do
-        local p = Players:FindFirstChild(name)
-        if p then
-            humanWait(0.8, 1.6)
-            if inviteTarget(p) then count = count + 1 end
+    task.spawn(function()
+        if not findPartyInviteGui() then
+            openPartyMenu()
+            humanWait(0.8, 1.5)
         end
-    end
-    setStatus("Invited " .. count .. " player(s)")
+        local count = 0
+        for _, name in ipairs(CONFIG.PickedPlayers) do
+            local p = Players:FindFirstChild(name)
+            if p then
+                humanWait(0.6, 1.4)
+                if inviteTarget(p) then count = count + 1 end
+            end
+        end
+        setStatus("Invited " .. count .. " / " .. #CONFIG.PickedPlayers)
+    end)
 end)
 
 local function autoInviteLoop()
     if not CONFIG.AutoInviteLoop then return end
-    if CONFIG.AcceptInviteFrom ~= "Picked" then return end
     if #CONFIG.PickedPlayers == 0 then return end
     for _, name in ipairs(CONFIG.PickedPlayers) do
         local p = Players:FindFirstChild(name)
