@@ -192,63 +192,64 @@ Body.BackgroundTransparency = 1
 
 local Sidebar = Instance.new("Frame", Body)
 Sidebar.Size = UDim2.new(0, 150, 1, 0)
+Sidebar.Position = UDim2.new(0, 0, 0, 0)
 Sidebar.BackgroundColor3 = C.sidebar
 Sidebar.BorderSizePixel = 0
+Sidebar.ZIndex = 2
 local SBorder = Instance.new("Frame", Sidebar)
 SBorder.Size = UDim2.new(0, 1, 1, 0)
 SBorder.Position = UDim2.new(1, -1, 0, 0)
 SBorder.BackgroundColor3 = C.border
 SBorder.BorderSizePixel = 0
-local SPad = Instance.new("UIPadding", Sidebar)
-SPad.PaddingTop = UDim.new(0, 12)
-SPad.PaddingLeft = UDim.new(0, 8)
-SPad.PaddingRight = UDim.new(0, 8)
-local SLayout = Instance.new("UIListLayout", Sidebar)
-SLayout.Padding = UDim.new(0, 4)
-SLayout.SortOrder = Enum.SortOrder.LayoutOrder
+SBorder.ZIndex = 3
 
 local tabs = {}
 
 local function makeTab(name, order, badge)
     local t = Instance.new("Frame", Sidebar)
-    t.Size = UDim2.new(1, 0, 0, 34)
+    t.Size = UDim2.new(1, -16, 0, 36)
+    t.Position = UDim2.new(0, 8, 0, 12 + (order - 1) * 40)
     t.BackgroundTransparency = 1
-    t.LayoutOrder = order
+    t.ZIndex = 3
 
     local accent = Instance.new("Frame", t)
     accent.Size = UDim2.new(0, 2, 1, -10)
-    accent.Position = UDim2.new(0, 0, 0, 5)
+    accent.Position = UDim2.new(0, -2, 0, 5)
     accent.BackgroundColor3 = C.accent
     accent.BorderSizePixel = 0
     accent.Visible = false
+    accent.ZIndex = 4
 
     local bg = Instance.new("Frame", t)
     bg.Size = UDim2.new(1, 0, 1, 0)
     bg.BackgroundColor3 = C.accent
     bg.BackgroundTransparency = 1
     bg.BorderSizePixel = 0
+    bg.ZIndex = 3
     corner(bg, 6)
 
     local lbl = Instance.new("TextLabel", t)
-    lbl.Size = UDim2.new(1, -40, 1, 0)
+    lbl.Size = UDim2.new(1, -20, 1, 0)
     lbl.Position = UDim2.new(0, 14, 0, 0)
     lbl.BackgroundTransparency = 1
     lbl.Text = name
-    lbl.TextColor3 = C.textDim
+    lbl.TextColor3 = C.text
     lbl.TextSize = 13
-    lbl.Font = Enum.Font.Gotham
+    lbl.Font = Enum.Font.GothamMedium
     lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.ZIndex = 5
 
     if badge then
         local b = Instance.new("TextLabel", t)
-        b.Size = UDim2.new(0, 20, 0, 16)
-        b.Position = UDim2.new(1, -24, 0.5, -8)
+        b.Size = UDim2.new(0, 22, 0, 16)
+        b.Position = UDim2.new(1, -28, 0.5, -8)
         b.BackgroundColor3 = C.cardDeep
         b.Text = tostring(badge)
         b.TextColor3 = C.textMid
         b.TextSize = 10
         b.Font = Enum.Font.GothamBold
         b.BorderSizePixel = 0
+        b.ZIndex = 5
         corner(b, 8)
     end
 
@@ -256,6 +257,7 @@ local function makeTab(name, order, badge)
     btn.Size = UDim2.new(1, 0, 1, 0)
     btn.BackgroundTransparency = 1
     btn.Text = ""
+    btn.ZIndex = 6
 
     tabs[name] = {tab = t, accent = accent, bg = bg, lbl = lbl, btn = btn}
     return tabs[name]
@@ -807,13 +809,13 @@ local function setPage(name)
     for tName, t in pairs(tabs) do
         if tName == name then
             t.accent.Visible = true
-            TweenService:Create(t.bg, TweenInfo.new(0.15), {BackgroundTransparency = 0.85}):Play()
+            t.bg.BackgroundTransparency = 0.85
             t.lbl.TextColor3 = C.text
             t.lbl.Font = Enum.Font.GothamMedium
         else
             t.accent.Visible = false
-            TweenService:Create(t.bg, TweenInfo.new(0.15), {BackgroundTransparency = 1}):Play()
-            t.lbl.TextColor3 = C.textDim
+            t.bg.BackgroundTransparency = 1
+            t.lbl.TextColor3 = C.textMid
             t.lbl.Font = Enum.Font.Gotham
         end
     end
