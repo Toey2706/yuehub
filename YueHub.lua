@@ -1,0 +1,1227 @@
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local VirtualUser = game:GetService("VirtualUser")
+local player = Players.LocalPlayer
+
+if player.PlayerGui:FindFirstChild("YueHub") then player.PlayerGui.YueHub:Destroy() end
+if player.PlayerGui:FindFirstChild("YueHubOpen") then player.PlayerGui.YueHubOpen:Destroy() end
+
+local CONFIG = {
+    PartyMode = "Join",
+    JoinAndCreate = true,
+    AcceptInviteFrom = "Picked",
+    PickedPlayers = {},
+    RegroupOnDisconnect = true,
+    RegroupWhen = "Leave Now",
+    HostInviteFrom = "Picked",
+    HostPlayers = 5,
+    HostPlay = "Auto Join",
+    HostAutoStart = true,
+    HostStartAt = 6,
+
+    AutoTakeMissions = false,
+    AutoTakeNPCDaily = false,
+    AutoClaimQuests = false,
+    AutoClaimBattlepass = false,
+    AutoClaimDaily = false,
+    AutoClaimLevel = false,
+
+    AntiAFK = true,
+    AutoReconnect = true,
+    AutoLoadAfterTP = false,
+
+    AutoSellRarity = "None",
+    KeepShiny = true,
+    AutoSellUnits = false,
+
+    WebhookURL = "",
+    SendOnMatchEnd = false,
+    SendOnDungeonChest = false,
+    SendOnDailyQuests = false,
+    PingUserID = "",
+    PingOnSecret = false,
+
+    SummonBanner = "Featured",
+    PerSummon = "x10",
+    KeepAtLeast = 0,
+    UseTickets = true,
+    StopOnMythic = false,
+    AutoSummon = false,
+    UnitsWanted = "None",
+    OnFront = "Off",
+    OnlyWithPity = false,
+
+    CodeInput = "",
+    AutoRedeem = false,
+
+    GoldShopItems = "None",
+    KeepGold = 0,
+    AutoBuyGold = false,
+
+    GamblerShopItems = "None",
+    GamblerKeepAtLeast = 0,
+    AutoBuyGambler = true,
+
+    CapsulesToOpen = "None",
+    AutoOpenCapsules = false,
+}
+
+local C = {
+    bg = Color3.fromRGB(15, 20, 25),
+    header = Color3.fromRGB(21, 27, 36),
+    sidebar = Color3.fromRGB(11, 15, 21),
+    card = Color3.fromRGB(21, 27, 36),
+    cardDeep = Color3.fromRGB(15, 20, 28),
+    accent = Color3.fromRGB(59, 130, 246),
+    off = Color3.fromRGB(55, 65, 81),
+    text = Color3.fromRGB(229, 231, 235),
+    textDim = Color3.fromRGB(107, 114, 128),
+    textMid = Color3.fromRGB(156, 163, 175),
+    border = Color3.fromRGB(31, 41, 55),
+    knobOff = Color3.fromRGB(156, 163, 175),
+    red = Color3.fromRGB(239, 68, 68),
+    green = Color3.fromRGB(34, 197, 94),
+}
+
+local function rand(min, max)
+    return min + math.random() * (max - min)
+end
+
+local function humanWait(min, max)
+    task.wait(rand(min or 0.8, max or 2.4))
+end
+
+local RateLimit = {}
+local function canFire(key, perMin)
+    perMin = perMin or 20
+    RateLimit[key] = RateLimit[key] or {}
+    local now = tick()
+    local bucket = RateLimit[key]
+    local fresh = {}
+    for _, t in ipairs(bucket) do
+        if now - t < 60 then table.insert(fresh, t) end
+    end
+    RateLimit[key] = fresh
+    if #fresh >= perMin then return false end
+    table.insert(fresh, now)
+    return true
+end
+
+local function corner(p, r) local c = Instance.new("UICorner", p) c.CornerRadius = UDim.new(0, r or 6) return c end
+local function stroke(p, color, t) local s = Instance.new("UIStroke", p) s.Color = color or C.border s.Thickness = t or 1 return s end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "YueHub"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.Parent = player.PlayerGui
+
+local Main = Instance.new("Frame", ScreenGui)
+Main.Size = UDim2.new(0, 620, 0, 440)
+Main.Position = UDim2.new(0.5, -310, 0.5, -220)
+Main.BackgroundColor3 = C.bg
+Main.BorderSizePixel = 0
+Main.ClipsDescendants = true
+corner(Main, 12)
+stroke(Main, C.border, 1)
+
+local Header = Instance.new("Frame", Main)
+Header.Size = UDim2.new(1, 0, 0, 50)
+Header.BackgroundColor3 = C.header
+Header.BorderSizePixel = 0
+corner(Header, 12)
+local HFix = Instance.new("Frame", Header)
+HFix.Size = UDim2.new(1, 0, 0, 12)
+HFix.Position = UDim2.new(0, 0, 1, -12)
+HFix.BackgroundColor3 = C.header
+HFix.BorderSizePixel = 0
+local HBorder = Instance.new("Frame", Header)
+HBorder.Size = UDim2.new(1, 0, 0, 1)
+HBorder.Position = UDim2.new(0, 0, 1, -1)
+HBorder.BackgroundColor3 = C.border
+HBorder.BorderSizePixel = 0
+
+local Dot = Instance.new("Frame", Header)
+Dot.Size = UDim2.new(0, 8, 0, 8)
+Dot.Position = UDim2.new(0, 18, 0.5, -4)
+Dot.BackgroundColor3 = C.accent
+Dot.BorderSizePixel = 0
+corner(Dot, 10)
+
+local Title = Instance.new("TextLabel", Header)
+Title.Size = UDim2.new(0, 100, 1, 0)
+Title.Position = UDim2.new(0, 36, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "Yue Hub"
+Title.TextColor3 = C.text
+Title.TextSize = 15
+Title.Font = Enum.Font.GothamMedium
+Title.TextXAlignment = Enum.TextXAlignment.Left
+
+local SubTitle = Instance.new("TextLabel", Header)
+SubTitle.Size = UDim2.new(0, 200, 1, 0)
+SubTitle.Position = UDim2.new(0, 108, 0, 0)
+SubTitle.BackgroundTransparency = 1
+SubTitle.Text = "/ Party"
+SubTitle.TextColor3 = C.textDim
+SubTitle.TextSize = 13
+SubTitle.Font = Enum.Font.Gotham
+SubTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+local function makeHeaderBtn(icon, xOffset)
+    local btn = Instance.new("TextButton", Header)
+    btn.Size = UDim2.new(0, 22, 0, 22)
+    btn.Position = UDim2.new(1, xOffset, 0.5, -11)
+    btn.BackgroundColor3 = C.border
+    btn.Text = icon
+    btn.TextColor3 = C.textDim
+    btn.TextSize = 12
+    btn.Font = Enum.Font.GothamBold
+    btn.BorderSizePixel = 0
+    corner(btn, 4)
+    return btn
+end
+local MinBtn = makeHeaderBtn("—", -56)
+local CloseBtn = makeHeaderBtn("X", -26)
+
+local Body = Instance.new("Frame", Main)
+Body.Size = UDim2.new(1, 0, 1, -74)
+Body.Position = UDim2.new(0, 0, 0, 50)
+Body.BackgroundTransparency = 1
+
+local Sidebar = Instance.new("Frame", Body)
+Sidebar.Size = UDim2.new(0, 140, 1, 0)
+Sidebar.BackgroundColor3 = C.sidebar
+Sidebar.BorderSizePixel = 0
+local SBorder = Instance.new("Frame", Sidebar)
+SBorder.Size = UDim2.new(0, 1, 1, 0)
+SBorder.Position = UDim2.new(1, -1, 0, 0)
+SBorder.BackgroundColor3 = C.border
+SBorder.BorderSizePixel = 0
+local SPad = Instance.new("UIPadding", Sidebar)
+SPad.PaddingTop = UDim.new(0, 12)
+SPad.PaddingLeft = UDim.new(0, 8)
+SPad.PaddingRight = UDim.new(0, 8)
+local SLayout = Instance.new("UIListLayout", Sidebar)
+SLayout.Padding = UDim.new(0, 4)
+SLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local tabs = {}
+
+local function makeTab(name, icon, order, badge)
+    local t = Instance.new("Frame", Sidebar)
+    t.Size = UDim2.new(1, 0, 0, 34)
+    t.BackgroundTransparency = 1
+    t.LayoutOrder = order
+
+    local accent = Instance.new("Frame", t)
+    accent.Size = UDim2.new(0, 2, 1, -10)
+    accent.Position = UDim2.new(0, 0, 0, 5)
+    accent.BackgroundColor3 = C.accent
+    accent.BorderSizePixel = 0
+    accent.Visible = false
+
+    local bg = Instance.new("Frame", t)
+    bg.Size = UDim2.new(1, 0, 1, 0)
+    bg.BackgroundColor3 = C.accent
+    bg.BackgroundTransparency = 1
+    bg.BorderSizePixel = 0
+    corner(bg, 6)
+
+    local ico = Instance.new("TextLabel", t)
+    ico.Size = UDim2.new(0, 20, 0, 20)
+    ico.Position = UDim2.new(0, 10, 0.5, -10)
+    ico.BackgroundTransparency = 1
+    ico.Text = icon
+    ico.TextColor3 = C.textDim
+    ico.TextSize = 14
+    ico.Font = Enum.Font.GothamBold
+
+    local lbl = Instance.new("TextLabel", t)
+    lbl.Size = UDim2.new(1, -60, 1, 0)
+    lbl.Position = UDim2.new(0, 36, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = name
+    lbl.TextColor3 = C.textDim
+    lbl.TextSize = 13
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+
+    if badge then
+        local b = Instance.new("TextLabel", t)
+        b.Size = UDim2.new(0, 20, 0, 16)
+        b.Position = UDim2.new(1, -24, 0.5, -8)
+        b.BackgroundColor3 = C.cardDeep
+        b.Text = tostring(badge)
+        b.TextColor3 = C.textMid
+        b.TextSize = 10
+        b.Font = Enum.Font.GothamBold
+        b.BorderSizePixel = 0
+        corner(b, 8)
+    end
+
+    local btn = Instance.new("TextButton", t)
+    btn.Size = UDim2.new(1, 0, 1, 0)
+    btn.BackgroundTransparency = 1
+    btn.Text = ""
+
+    tabs[name] = {tab = t, accent = accent, bg = bg, ico = ico, lbl = lbl, btn = btn}
+    return tabs[name]
+end
+
+makeTab("Party", "👥", 1)
+makeTab("Misc", "✦", 2, 14)
+makeTab("Settings", "⚙", 3, 1)
+
+local Content = Instance.new("Frame", Body)
+Content.Size = UDim2.new(1, -140, 1, 0)
+Content.Position = UDim2.new(0, 140, 0, 0)
+Content.BackgroundTransparency = 1
+
+local pages = {}
+local function makePage(name)
+    local p = Instance.new("Frame", Content)
+    p.Name = name
+    p.Size = UDim2.new(1, 0, 1, 0)
+    p.BackgroundTransparency = 1
+    p.Visible = false
+    pages[name] = p
+    return p
+end
+
+local PartyPage = makePage("Party")
+PartyPage.Visible = true
+local MiscPage = makePage("Misc")
+local SettingsPage = makePage("Settings")
+
+local function makeCard(parent, title, icon, x, y, w, h)
+    local card = Instance.new("Frame", parent)
+    card.Position = UDim2.new(0, x, 0, y)
+    card.Size = UDim2.new(0, w, 0, h)
+    card.BackgroundColor3 = C.card
+    card.BorderSizePixel = 0
+    corner(card, 8)
+    stroke(card, C.border, 1)
+
+    local titleLbl = Instance.new("TextLabel", card)
+    titleLbl.Size = UDim2.new(1, -24, 0, 24)
+    titleLbl.Position = UDim2.new(0, 12, 0, 10)
+    titleLbl.BackgroundTransparency = 1
+    titleLbl.Text = (icon and icon .. "  " or "") .. title
+    titleLbl.TextColor3 = C.text
+    titleLbl.TextSize = 13
+    titleLbl.Font = Enum.Font.GothamBold
+    titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+    return card
+end
+
+local function makeRow(parent, label, yPos)
+    local row = Instance.new("Frame", parent)
+    row.Position = UDim2.new(0, 12, 0, yPos)
+    row.Size = UDim2.new(1, -24, 0, 30)
+    row.BackgroundTransparency = 1
+
+    local lbl = Instance.new("TextLabel", row)
+    lbl.Size = UDim2.new(0.5, 0, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = label
+    lbl.TextColor3 = C.textMid
+    lbl.TextSize = 12
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    return row
+end
+
+local function makeToggleControl(row, key)
+    local toggle = Instance.new("Frame", row)
+    toggle.Size = UDim2.new(0, 32, 0, 18)
+    toggle.Position = UDim2.new(1, -36, 0.5, -9)
+    toggle.BackgroundColor3 = CONFIG[key] and C.accent or C.off
+    toggle.BorderSizePixel = 0
+    corner(toggle, 10)
+
+    local knob = Instance.new("Frame", toggle)
+    knob.Size = UDim2.new(0, 14, 0, 14)
+    knob.Position = CONFIG[key] and UDim2.new(1, -16, 0, 2) or UDim2.new(0, 2, 0, 2)
+    knob.BackgroundColor3 = CONFIG[key] and Color3.new(1, 1, 1) or C.knobOff
+    knob.BorderSizePixel = 0
+    corner(knob, 10)
+
+    local btn = Instance.new("TextButton", row)
+    btn.Size = UDim2.new(1, 0, 1, 0)
+    btn.BackgroundTransparency = 1
+    btn.Text = ""
+
+    btn.MouseButton1Click:Connect(function()
+        CONFIG[key] = not CONFIG[key]
+        local bg = CONFIG[key] and C.accent or C.off
+        local pos = CONFIG[key] and UDim2.new(1, -16, 0, 2) or UDim2.new(0, 2, 0, 2)
+        local kc = CONFIG[key] and Color3.new(1, 1, 1) or C.knobOff
+        TweenService:Create(toggle, TweenInfo.new(0.18), {BackgroundColor3 = bg}):Play()
+        TweenService:Create(knob, TweenInfo.new(0.18), {Position = pos, BackgroundColor3 = kc}):Play()
+    end)
+end
+
+local function makeDropdown(row, options, key)
+    local dd = Instance.new("TextButton", row)
+    dd.Size = UDim2.new(0, 140, 0, 26)
+    dd.Position = UDim2.new(1, -144, 0.5, -13)
+    dd.BackgroundColor3 = C.cardDeep
+    dd.Text = ""
+    dd.BorderSizePixel = 0
+    dd.AutoButtonColor = false
+    corner(dd, 6)
+    stroke(dd, C.border, 1)
+
+    local lbl = Instance.new("TextLabel", dd)
+    lbl.Size = UDim2.new(1, -28, 1, 0)
+    lbl.Position = UDim2.new(0, 10, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = tostring(CONFIG[key])
+    lbl.TextColor3 = C.text
+    lbl.TextSize = 12
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+
+    local arrow = Instance.new("TextLabel", dd)
+    arrow.Size = UDim2.new(0, 20, 1, 0)
+    arrow.Position = UDim2.new(1, -24, 0, 0)
+    arrow.BackgroundTransparency = 1
+    arrow.Text = "▼"
+    arrow.TextColor3 = C.textDim
+    arrow.TextSize = 9
+    arrow.Font = Enum.Font.Gotham
+
+    local list
+    dd.MouseButton1Click:Connect(function()
+        if list then list:Destroy() list = nil return end
+        list = Instance.new("Frame", ScreenGui)
+        list.Size = UDim2.new(0, 140, 0, #options * 28)
+        local absPos = dd.AbsolutePosition
+        list.Position = UDim2.new(0, absPos.X, 0, absPos.Y + 28)
+        list.BackgroundColor3 = C.cardDeep
+        list.BorderSizePixel = 0
+        list.ZIndex = 10
+        corner(list, 6)
+        stroke(list, C.border, 1)
+
+        for i, opt in ipairs(options) do
+            local item = Instance.new("TextButton", list)
+            item.Size = UDim2.new(1, 0, 0, 28)
+            item.Position = UDim2.new(0, 0, 0, (i-1)*28)
+            item.BackgroundTransparency = 1
+            item.Text = "  " .. tostring(opt)
+            item.TextColor3 = C.text
+            item.TextSize = 12
+            item.Font = Enum.Font.Gotham
+            item.TextXAlignment = Enum.TextXAlignment.Left
+            item.ZIndex = 11
+            item.MouseEnter:Connect(function() item.BackgroundTransparency = 0.7 item.BackgroundColor3 = C.accent end)
+            item.MouseLeave:Connect(function() item.BackgroundTransparency = 1 end)
+            item.MouseButton1Click:Connect(function()
+                CONFIG[key] = opt
+                lbl.Text = tostring(opt)
+                list:Destroy() list = nil
+            end)
+        end
+    end)
+end
+
+local function makeInputBox(row, placeholder, key)
+    local box = Instance.new("TextBox", row)
+    box.Size = UDim2.new(0, 140, 0, 26)
+    box.Position = UDim2.new(1, -144, 0.5, -13)
+    box.BackgroundColor3 = C.cardDeep
+    box.Text = tostring(CONFIG[key] or "")
+    box.PlaceholderText = placeholder
+    box.TextColor3 = C.text
+    box.PlaceholderColor3 = C.textDim
+    box.TextSize = 11
+    box.Font = Enum.Font.Gotham
+    box.TextXAlignment = Enum.TextXAlignment.Left
+    box.ClearTextOnFocus = false
+    box.BorderSizePixel = 0
+    corner(box, 6)
+    stroke(box, C.border, 1)
+    local padL = Instance.new("UIPadding", box)
+    padL.PaddingLeft = UDim.new(0, 8)
+    box.FocusLost:Connect(function()
+        CONFIG[key] = box.Text
+    end)
+    return box
+end
+
+local function makeSegment(row, options, key)
+    local seg = Instance.new("Frame", row)
+    seg.Size = UDim2.new(0, 140, 0, 26)
+    seg.Position = UDim2.new(1, -144, 0.5, -13)
+    seg.BackgroundColor3 = C.cardDeep
+    seg.BorderSizePixel = 0
+    corner(seg, 6)
+    stroke(seg, C.border, 1)
+
+    local btns = {}
+    local w = 1 / #options
+    for i, opt in ipairs(options) do
+        local b = Instance.new("TextButton", seg)
+        b.Size = UDim2.new(w, -3, 1, -4)
+        b.Position = UDim2.new((i-1)*w, (i==1 and 2 or 1), 0, 2)
+        b.BackgroundColor3 = (CONFIG[key] == opt) and C.accent or C.card
+        b.Text = tostring(opt)
+        b.TextColor3 = (CONFIG[key] == opt) and Color3.new(1,1,1) or C.textDim
+        b.TextSize = 11
+        b.Font = Enum.Font.GothamMedium
+        b.BorderSizePixel = 0
+        b.AutoButtonColor = false
+        corner(b, 4)
+        btns[opt] = b
+    end
+    for opt, b in pairs(btns) do
+        b.MouseButton1Click:Connect(function()
+            CONFIG[key] = opt
+            for o, bb in pairs(btns) do
+                bb.BackgroundColor3 = (o == opt) and C.accent or C.card
+                bb.TextColor3 = (o == opt) and Color3.new(1,1,1) or C.textDim
+            end
+        end)
+    end
+end
+
+local function makeActionBtn(parent, text, color, x, y, w, h)
+    local b = Instance.new("TextButton", parent)
+    b.Position = UDim2.new(0, x, 0, y)
+    b.Size = UDim2.new(0, w, 0, h)
+    b.BackgroundColor3 = color or C.accent
+    b.Text = text
+    b.TextColor3 = Color3.new(1,1,1)
+    b.TextSize = 12
+    b.Font = Enum.Font.GothamMedium
+    b.BorderSizePixel = 0
+    b.AutoButtonColor = false
+    corner(b, 6)
+    return b
+end
+
+-- ===== PARTY PAGE =====
+local PartyTabBar = Instance.new("Frame", PartyPage)
+PartyTabBar.Size = UDim2.new(1, -24, 0, 36)
+PartyTabBar.Position = UDim2.new(0, 12, 0, 12)
+PartyTabBar.BackgroundColor3 = C.cardDeep
+PartyTabBar.BorderSizePixel = 0
+corner(PartyTabBar, 8)
+stroke(PartyTabBar, C.border, 1)
+
+local function makeSubTab(parent, name, order, total)
+    local b = Instance.new("TextButton", parent)
+    b.Size = UDim2.new(1/total, -4, 1, -6)
+    b.Position = UDim2.new((order-1)/total, 2, 0, 3)
+    b.BackgroundColor3 = C.card
+    b.Text = name
+    b.TextColor3 = C.textDim
+    b.TextSize = 13
+    b.Font = Enum.Font.GothamMedium
+    b.BorderSizePixel = 0
+    b.AutoButtonColor = false
+    corner(b, 6)
+    return b
+end
+
+local JoinTab = makeSubTab(PartyTabBar, "Party", 1, 2)
+local HostTab = makeSubTab(PartyTabBar, "Join a Player", 2, 2)
+JoinTab.BackgroundTransparency = 1
+HostTab.BackgroundColor3 = C.card
+HostTab.TextColor3 = C.text
+
+local PartyContent = Instance.new("Frame", PartyPage)
+PartyContent.Size = UDim2.new(1, -24, 1, -60)
+PartyContent.Position = UDim2.new(0, 12, 0, 60)
+PartyContent.BackgroundTransparency = 1
+
+local JoinView = Instance.new("Frame", PartyContent)
+JoinView.Size = UDim2.new(1, 0, 1, 0)
+JoinView.BackgroundTransparency = 1
+
+local HostView = Instance.new("Frame", PartyContent)
+HostView.Size = UDim2.new(1, 0, 1, 0)
+HostView.BackgroundTransparency = 1
+HostView.Visible = false
+
+local JoinCard = makeCard(JoinView, "Join a Player", "👤", 0, 0, 290, 300)
+makeToggleControl(makeRow(JoinCard, "Join & Create", 44), "JoinAndCreate")
+local modeRow = makeRow(JoinCard, "Mode", 80)
+makeSegment(modeRow, {"Host", "Join"}, "PartyMode")
+makeDropdown(makeRow(JoinCard, "Accept Invite From", 116), {"All", "Friends", "Picked"}, "AcceptInviteFrom")
+local playersRow = makeRow(JoinCard, "Players", 152)
+local playersBox = makeInputBox(playersRow, "name1, name2", "CodeInput")
+playersBox.PlaceholderText = "name1, name2"
+playersBox.Text = ""
+playersBox.FocusLost:Connect(function()
+    CONFIG.PickedPlayers = {}
+    for name in string.gmatch(playersBox.Text, "([^,]+)") do
+        local n = name:gsub("^%s+", ""):gsub("%s+$", "")
+        if n ~= "" then table.insert(CONFIG.PickedPlayers, n) end
+    end
+end)
+makeToggleControl(makeRow(JoinCard, "Regroup If Disconnect", 196), "RegroupOnDisconnect")
+makeDropdown(makeRow(JoinCard, "When", 232), {"Leave Now", "After Match"}, "RegroupWhen")
+
+local StatusCard = makeCard(JoinView, "Status", "✦", 300, 0, 174, 300)
+local statusLbl = Instance.new("TextLabel", StatusCard)
+statusLbl.Size = UDim2.new(1, -24, 0, 18)
+statusLbl.Position = UDim2.new(0, 12, 0, 40)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "Idle"
+statusLbl.TextColor3 = C.textDim
+statusLbl.TextSize = 12
+statusLbl.Font = Enum.Font.Gotham
+statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+local picksLbl = Instance.new("TextLabel", StatusCard)
+picksLbl.Size = UDim2.new(1, -24, 0, 18)
+picksLbl.Position = UDim2.new(0, 12, 0, 72)
+picksLbl.BackgroundTransparency = 1
+picksLbl.Text = "Picked (0)"
+picksLbl.TextColor3 = C.textDim
+picksLbl.TextSize = 11
+picksLbl.Font = Enum.Font.GothamBold
+picksLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+local picksFrame = Instance.new("ScrollingFrame", StatusCard)
+picksFrame.Size = UDim2.new(1, -24, 1, -110)
+picksFrame.Position = UDim2.new(0, 12, 0, 96)
+picksFrame.BackgroundTransparency = 1
+picksFrame.BorderSizePixel = 0
+picksFrame.ScrollBarThickness = 2
+picksFrame.ScrollBarImageColor3 = C.accent
+picksFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+picksFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+local picksLayout = Instance.new("UIListLayout", picksFrame)
+picksLayout.Padding = UDim.new(0, 6)
+
+local function refreshPicks()
+    for _, c in ipairs(picksFrame:GetChildren()) do
+        if c:IsA("Frame") then c:Destroy() end
+    end
+    picksLbl.Text = "Picked (" .. #CONFIG.PickedPlayers .. ")"
+    for _, name in ipairs(CONFIG.PickedPlayers) do
+        local row = Instance.new("Frame", picksFrame)
+        row.Size = UDim2.new(1, -4, 0, 28)
+        row.BackgroundColor3 = C.cardDeep
+        row.BorderSizePixel = 0
+        corner(row, 6)
+
+        local av = Instance.new("Frame", row)
+        av.Size = UDim2.new(0, 20, 0, 20)
+        av.Position = UDim2.new(0, 6, 0.5, -10)
+        av.BackgroundColor3 = C.accent
+        av.BorderSizePixel = 0
+        corner(av, 10)
+        local initial = Instance.new("TextLabel", av)
+        initial.Size = UDim2.new(1, 0, 1, 0)
+        initial.BackgroundTransparency = 1
+        initial.Text = string.upper(string.sub(name, 1, 1))
+        initial.TextColor3 = Color3.new(1,1,1)
+        initial.TextSize = 11
+        initial.Font = Enum.Font.GothamBold
+
+        local nmLbl = Instance.new("TextLabel", row)
+        nmLbl.Size = UDim2.new(1, -40, 1, 0)
+        nmLbl.Position = UDim2.new(0, 32, 0, 0)
+        nmLbl.BackgroundTransparency = 1
+        nmLbl.Text = name
+        nmLbl.TextColor3 = C.text
+        nmLbl.TextSize = 12
+        nmLbl.Font = Enum.Font.Gotham
+        nmLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+        local online = Players:FindFirstChild(name)
+        local dot = Instance.new("Frame", row)
+        dot.Size = UDim2.new(0, 6, 0, 6)
+        dot.Position = UDim2.new(0, 22, 0, 6)
+        dot.BackgroundColor3 = online and C.green or C.textDim
+        dot.BorderSizePixel = 0
+        corner(dot, 10)
+    end
+end
+
+local HostCard = makeCard(HostView, "Host a Party", "👑", 0, 0, 290, 300)
+makeToggleControl(makeRow(HostCard, "Join & Create", 44), "JoinAndCreate")
+makeSegment(makeRow(HostCard, "Mode", 80), {"Host", "Join"}, "PartyMode")
+makeDropdown(makeRow(HostCard, "Invite", 116), {"All", "Friends", "Picked"}, "HostInviteFrom")
+makeDropdown(makeRow(HostCard, "Players", 152), {1,2,3,4,5,6}, "HostPlayers")
+makeDropdown(makeRow(HostCard, "Play", 188), {"Auto Join", "Manual"}, "HostPlay")
+makeToggleControl(makeRow(HostCard, "Auto Start", 224), "HostAutoStart")
+makeDropdown(makeRow(HostCard, "Start At", 260), {2,3,4,5,6}, "HostStartAt")
+
+local HostStatusCard = makeCard(HostView, "Status", "✦", 300, 0, 174, 300)
+local startBtn = makeActionBtn(HostStatusCard, "Start", C.accent, 12, 44, 150, 32)
+local stopBtn = makeActionBtn(HostStatusCard, "Stop", C.red, 12, 84, 150, 32)
+
+-- ===== MISC PAGE =====
+local MiscScroll = Instance.new("ScrollingFrame", MiscPage)
+MiscScroll.Size = UDim2.new(1, 0, 1, 0)
+MiscScroll.BackgroundTransparency = 1
+MiscScroll.BorderSizePixel = 0
+MiscScroll.ScrollBarThickness = 3
+MiscScroll.ScrollBarImageColor3 = C.accent
+MiscScroll.CanvasSize = UDim2.new(0, 0, 0, 1200)
+
+local miscPad = Instance.new("UIPadding", MiscScroll)
+miscPad.PaddingTop = UDim.new(0, 12)
+miscPad.PaddingLeft = UDim.new(0, 12)
+miscPad.PaddingRight = UDim.new(0, 12)
+
+local QuestsCard = makeCard(MiscScroll, "Quests", "📋", 0, 0, 225, 240)
+makeToggleControl(makeRow(QuestsCard, "Auto Take Missions", 44), "AutoTakeMissions")
+makeToggleControl(makeRow(QuestsCard, "Auto NPC Daily", 76), "AutoTakeNPCDaily")
+makeToggleControl(makeRow(QuestsCard, "Auto Claim Quests", 108), "AutoClaimQuests")
+makeToggleControl(makeRow(QuestsCard, "Auto Battlepass", 140), "AutoClaimBattlepass")
+makeToggleControl(makeRow(QuestsCard, "Auto Daily Reward", 172), "AutoClaimDaily")
+makeToggleControl(makeRow(QuestsCard, "Auto Level Rewards", 204), "AutoClaimLevel")
+
+local UtilityCard = makeCard(MiscScroll, "Utility", "⚙", 235, 0, 225, 150)
+makeToggleControl(makeRow(UtilityCard, "Anti AFK", 44), "AntiAFK")
+makeToggleControl(makeRow(UtilityCard, "Auto Reconnect", 76), "AutoReconnect")
+makeToggleControl(makeRow(UtilityCard, "Auto Load After TP", 108), "AutoLoadAfterTP")
+
+local SellCard = makeCard(MiscScroll, "Auto Sell Units", "💰", 235, 160, 225, 150)
+makeDropdown(makeRow(SellCard, "Rarities", 44), {"None", "Common", "Uncommon", "Rare", "Epic", "Legendary"}, "AutoSellRarity")
+makeToggleControl(makeRow(SellCard, "Keep Shiny", 80), "KeepShiny")
+makeToggleControl(makeRow(SellCard, "Enable", 116), "AutoSellUnits")
+
+local WebhookCard = makeCard(MiscScroll, "Webhook", "🔗", 0, 250, 225, 280)
+local whRow = makeRow(WebhookCard, "URL", 44)
+makeInputBox(whRow, "https://discord.com/...", "WebhookURL")
+local testBtn = makeActionBtn(WebhookCard, "Test Webhook", C.accent, 12, 84, 201, 30)
+makeToggleControl(makeRow(WebhookCard, "On Match End", 124), "SendOnMatchEnd")
+makeToggleControl(makeRow(WebhookCard, "On Dungeon Chest", 156), "SendOnDungeonChest")
+makeToggleControl(makeRow(WebhookCard, "On Daily Quests", 188), "SendOnDailyQuests")
+local pingRow = makeRow(WebhookCard, "Ping User ID", 220)
+makeInputBox(pingRow, "Discord user ID...", "PingUserID")
+makeToggleControl(makeRow(WebhookCard, "Ping On Secret", 252), "PingOnSecret")
+
+local SummonCard = makeCard(MiscScroll, "Auto Summon", "✨", 235, 320, 225, 360)
+makeDropdown(makeRow(SummonCard, "Banner", 44), {"Featured", "Standard", "Shiny"}, "SummonBanner")
+makeSegment(makeRow(SummonCard, "Per Summon", 80), {"x1", "x10"}, "PerSummon")
+local kalRow = makeRow(SummonCard, "Keep At Least", 116)
+makeInputBox(kalRow, "0", "KeepAtLeast")
+makeToggleControl(makeRow(SummonCard, "Use Tickets First", 152), "UseTickets")
+makeToggleControl(makeRow(SummonCard, "Stop On Mythic", 188), "StopOnMythic")
+makeToggleControl(makeRow(SummonCard, "Auto Summon", 220), "AutoSummon")
+makeDropdown(makeRow(SummonCard, "Units Wanted", 256), {"None", "Mythic", "Secret", "Divine"}, "UnitsWanted")
+makeDropdown(makeRow(SummonCard, "When On Front", 292), {"Off", "Stop", "Sell"}, "OnFront")
+makeToggleControl(makeRow(SummonCard, "Only With Pity", 324), "OnlyWithPity")
+
+local CodesCard = makeCard(MiscScroll, "Codes", "🎁", 0, 540, 225, 180)
+local codeRow = makeRow(CodesCard, "Code", 44)
+local codeBox = makeInputBox(codeRow, "Type a code here", "CodeInput")
+local redeemBtn = makeActionBtn(CodesCard, "Redeem", C.accent, 12, 84, 95, 30)
+local redeemAllBtn = makeActionBtn(CodesCard, "Redeem All", C.accent, 118, 84, 95, 30)
+makeToggleControl(makeRow(CodesCard, "Auto Redeem All", 124), "AutoRedeem")
+
+local GoldShopCard = makeCard(MiscScroll, "Auto Buy Gold Shop", "🪙", 0, 730, 225, 170)
+makeDropdown(makeRow(GoldShopCard, "Items To Buy", 44), {"None", "All", "Gems", "Tickets"}, "GoldShopItems")
+local kgRow = makeRow(GoldShopCard, "Keep Gold", 80)
+makeInputBox(kgRow, "0", "KeepGold")
+makeToggleControl(makeRow(GoldShopCard, "Enable", 116), "AutoBuyGold")
+
+local GamblerCard = makeCard(MiscScroll, "Auto Buy Gambler's Shop", "🎰", 235, 690, 225, 170)
+makeDropdown(makeRow(GamblerCard, "Items To Buy", 44), {"None", "All", "Shiny", "Mythic"}, "GamblerShopItems")
+local gklRow = makeRow(GamblerCard, "Keep At Least", 80)
+makeInputBox(gklRow, "0", "GamblerKeepAtLeast")
+makeToggleControl(makeRow(GamblerCard, "Enable", 116), "AutoBuyGambler")
+
+local CapsulesCard = makeCard(MiscScroll, "Auto Open Capsules", "📦", 0, 910, 225, 130)
+makeDropdown(makeRow(CapsulesCard, "Capsules", 44), {"None", "All", "Basic", "Premium"}, "CapsulesToOpen")
+makeToggleControl(makeRow(CapsulesCard, "Enable", 80), "AutoOpenCapsules")
+
+-- ===== SETTINGS PAGE (placeholder) =====
+local setLbl = Instance.new("TextLabel", SettingsPage)
+setLbl.Size = UDim2.new(1, -24, 0, 30)
+setLbl.Position = UDim2.new(0, 12, 0, 12)
+setLbl.BackgroundTransparency = 1
+setLbl.Text = "Settings — coming in round 3"
+setLbl.TextColor3 = C.textDim
+setLbl.TextSize = 13
+setLbl.Font = Enum.Font.Gotham
+setLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+-- ===== FOOTER =====
+local Footer = Instance.new("Frame", Main)
+Footer.Size = UDim2.new(1, 0, 0, 24)
+Footer.Position = UDim2.new(0, 0, 1, -24)
+Footer.BackgroundColor3 = C.header
+Footer.BorderSizePixel = 0
+local footerBorder = Instance.new("Frame", Footer)
+footerBorder.Size = UDim2.new(1, 0, 0, 1)
+footerBorder.BackgroundColor3 = C.border
+footerBorder.BorderSizePixel = 0
+
+local footerLbl = Instance.new("TextLabel", Footer)
+footerLbl.Size = UDim2.new(0.5, 0, 1, 0)
+footerLbl.Position = UDim2.new(0, 12, 0, 0)
+footerLbl.BackgroundTransparency = 1
+footerLbl.Text = "Status: Idle"
+footerLbl.TextColor3 = C.textDim
+footerLbl.TextSize = 11
+footerLbl.Font = Enum.Font.Gotham
+footerLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+local keyLbl = Instance.new("TextLabel", Footer)
+keyLbl.Size = UDim2.new(0.5, -12, 1, 0)
+keyLbl.Position = UDim2.new(0.5, 0, 0, 0)
+keyLbl.BackgroundTransparency = 1
+keyLbl.Text = "LeftControl to hide"
+keyLbl.TextColor3 = C.textDim
+keyLbl.TextSize = 11
+keyLbl.Font = Enum.Font.Gotham
+keyLbl.TextXAlignment = Enum.TextXAlignment.Right
+
+local function setStatus(txt)
+    footerLbl.Text = "Status: " .. txt
+end
+
+-- ===== PAGE SWITCHING =====
+local function setPage(name)
+    for pName, p in pairs(pages) do p.Visible = (pName == name) end
+    for tName, t in pairs(tabs) do
+        if tName == name then
+            t.accent.Visible = true
+            TweenService:Create(t.bg, TweenInfo.new(0.15), {BackgroundTransparency = 0.85}):Play()
+            t.ico.TextColor3 = C.accent
+            t.lbl.TextColor3 = C.text
+            t.lbl.Font = Enum.Font.GothamMedium
+        else
+            t.accent.Visible = false
+            TweenService:Create(t.bg, TweenInfo.new(0.15), {BackgroundTransparency = 1}):Play()
+            t.ico.TextColor3 = C.textDim
+            t.lbl.TextColor3 = C.textDim
+            t.lbl.Font = Enum.Font.Gotham
+        end
+    end
+    SubTitle.Text = "/ " .. name
+end
+
+for name, t in pairs(tabs) do
+    t.btn.MouseButton1Click:Connect(function() setPage(name) end)
+end
+setPage("Party")
+
+-- Party sub-tab toggle
+HostTab.MouseButton1Click:Connect(function()
+    JoinView.Visible = true
+    HostView.Visible = false
+    JoinTab.BackgroundColor3 = C.card
+    JoinTab.TextColor3 = C.text
+    HostTab.BackgroundColor3 = C.card
+    HostTab.BackgroundTransparency = 1
+    HostTab.TextColor3 = C.textDim
+    JoinTab.BackgroundTransparency = 0
+end)
+JoinTab.MouseButton1Click:Connect(function()
+    JoinView.Visible = false
+    HostView.Visible = true
+    HostTab.BackgroundColor3 = C.card
+    HostTab.TextColor3 = C.text
+    HostTab.BackgroundTransparency = 0
+    JoinTab.BackgroundColor3 = C.card
+    JoinTab.BackgroundTransparency = 1
+    JoinTab.TextColor3 = C.textDim
+end)
+
+-- ===== DRAG =====
+local dragging, dragStart, startPos
+Header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = Main.Position
+    end
+end)
+UIS.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        Main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+
+-- ===== MINIMIZE / CLOSE =====
+local minimized = false
+MinBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    local goal = minimized and UDim2.new(0, 620, 0, 50) or UDim2.new(0, 620, 0, 440)
+    TweenService:Create(Main, TweenInfo.new(0.22), {Size = goal}):Play()
+    MinBtn.Text = minimized and "+" or "—"
+end)
+
+local openGui = Instance.new("ScreenGui")
+openGui.Name = "YueHubOpen"
+openGui.ResetOnSpawn = false
+openGui.IgnoreGuiInset = true
+openGui.Parent = player.PlayerGui
+
+local OpenBtn = Instance.new("TextButton", openGui)
+OpenBtn.Size = UDim2.new(0, 44, 0, 44)
+OpenBtn.Position = UDim2.new(0, 16, 0, 16)
+OpenBtn.BackgroundColor3 = C.accent
+OpenBtn.Text = "Y"
+OpenBtn.TextColor3 = Color3.new(1, 1, 1)
+OpenBtn.TextSize = 18
+OpenBtn.Font = Enum.Font.GothamBold
+OpenBtn.BorderSizePixel = 0
+OpenBtn.Visible = false
+corner(OpenBtn, 50)
+
+CloseBtn.MouseButton1Click:Connect(function()
+    Main.Visible = false
+    OpenBtn.Visible = true
+end)
+OpenBtn.MouseButton1Click:Connect(function()
+    Main.Visible = true
+    OpenBtn.Visible = false
+end)
+UIS.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Enum.KeyCode.LeftControl then
+        Main.Visible = not Main.Visible
+        OpenBtn.Visible = not Main.Visible
+    end
+end)
+
+-- ===== LOGIC =====
+
+local function isPicked(name)
+    for _, n in ipairs(CONFIG.PickedPlayers) do
+        if string.lower(n) == string.lower(name) then return true end
+    end
+    return false
+end
+
+local function clickButton(btn)
+    pcall(function()
+        for _, conn in pairs(getconnections(btn.MouseButton1Click)) do conn:Fire() end
+    end)
+    pcall(function()
+        for _, conn in pairs(getconnections(btn.Activated)) do conn:Fire() end
+    end)
+end
+
+local function findRemote(keywords)
+    for _, r in pairs(RS:GetDescendants()) do
+        if (r:IsA("RemoteEvent") or r:IsA("RemoteFunction")) then
+            local nm = r.Name:lower()
+            local match = true
+            for _, kw in ipairs(keywords) do
+                if not nm:find(kw) then match = false break end
+            end
+            if match then return r end
+        end
+    end
+    return nil
+end
+
+local function scanUIFor(gui, matchers)
+    for _, desc in pairs(gui:GetDescendants()) do
+        if (desc:IsA("TextButton") or desc:IsA("ImageButton")) then
+            local txt = ""
+            pcall(function()
+                local tl = desc:FindFirstChildOfClass("TextLabel")
+                txt = (tl and tl.Text or desc.Text or ""):lower()
+            end)
+            for _, m in ipairs(matchers) do
+                if txt:find(m) then
+                    return desc, txt
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- Anti AFK
+player.Idled:Connect(function()
+    if not CONFIG.AntiAFK then return end
+    pcall(function()
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new())
+    end)
+end)
+
+-- Auto Reconnect
+local function tryReconnect()
+    if not CONFIG.AutoReconnect then return end
+    local placeId = game.PlaceId
+    local jobId = game.JobId
+    pcall(function()
+        TeleportService:Teleport(placeId, player)
+    end)
+end
+
+game:GetService("GuiService").ErrorMessageChanged:Connect(function(msg)
+    if CONFIG.AutoReconnect and msg and msg ~= "" then
+        task.wait(rand(2, 4))
+        tryReconnect()
+    end
+end)
+
+-- Party invite scan
+local function shouldAccept(fromName)
+    if CONFIG.AcceptInviteFrom == "All" then return true end
+    if CONFIG.AcceptInviteFrom == "Friends" then
+        local p = Players:FindFirstChild(fromName)
+        if p then return player:IsFriendsWith(p.UserId) end
+        return false
+    end
+    if CONFIG.AcceptInviteFrom == "Picked" then return isPicked(fromName) end
+    return false
+end
+
+local function scanInvites()
+    for _, gui in pairs(player.PlayerGui:GetChildren()) do
+        if gui == ScreenGui or gui == openGui then continue end
+        if not (gui.Name:lower():find("party") or gui.Name:lower():find("invite")) then continue end
+        for _, desc in pairs(gui:GetDescendants()) do
+            if not (desc:IsA("TextButton") or desc:IsA("ImageButton")) then continue end
+            local txt = ""
+            pcall(function()
+                local tl = desc:FindFirstChildOfClass("TextLabel")
+                txt = (tl and tl.Text or desc.Text or ""):lower()
+            end)
+            if txt:find("accept") or txt:find("join invite") then
+                local parent = desc.Parent
+                local fromName = ""
+                pcall(function()
+                    for _, lbl in pairs(parent:GetDescendants()) do
+                        if lbl:IsA("TextLabel") then
+                            if Players:FindFirstChild(lbl.Text) then
+                                fromName = lbl.Text
+                                break
+                            end
+                        end
+                    end
+                end)
+                if fromName == "" or shouldAccept(fromName) then
+                    if canFire("invite", 10) then
+                        humanWait(0.6, 1.4)
+                        clickButton(desc)
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- Quest claim scanner
+local function claimScanner()
+    local actions = {}
+    if CONFIG.AutoClaimQuests then table.insert(actions, {match={"claim"}, gui="quest"}) end
+    if CONFIG.AutoClaimBattlepass then table.insert(actions, {match={"claim"}, gui="battle"}) end
+    if CONFIG.AutoClaimDaily then table.insert(actions, {match={"claim"}, gui="daily"}) end
+    if CONFIG.AutoClaimLevel then table.insert(actions, {match={"claim"}, gui="level"}) end
+    if CONFIG.AutoTakeMissions then table.insert(actions, {match={"take","accept"}, gui="mission"}) end
+    if CONFIG.AutoTakeNPCDaily then table.insert(actions, {match={"take","accept"}, gui="npc"}) end
+
+    for _, a in ipairs(actions) do
+        for _, gui in pairs(player.PlayerGui:GetChildren()) do
+            if gui == ScreenGui or gui == openGui then continue end
+            if not gui.Name:lower():find(a.gui) then continue end
+            local btn = scanUIFor(gui, a.match)
+            if btn and canFire(a.gui, 15) then
+                humanWait(0.8, 1.8)
+                clickButton(btn)
+            end
+        end
+    end
+end
+
+-- Auto Redeem Code
+local function redeemCode(code)
+    if not code or code == "" then return end
+    local r = findRemote({"redeem"}) or findRemote({"code"})
+    if r and canFire("redeem", 8) then
+        pcall(function() r:FireServer(code) end)
+    end
+end
+
+redeemBtn.MouseButton1Click:Connect(function()
+    redeemCode(codeBox.Text)
+end)
+
+redeemAllBtn.MouseButton1Click:Connect(function()
+    local codes = {}
+    for c in string.gmatch(codeBox.Text, "([^,%s]+)") do
+        table.insert(codes, c)
+    end
+    for _, c in ipairs(codes) do
+        redeemCode(c)
+        humanWait(1.2, 2.5)
+    end
+end)
+
+-- Webhook
+local function sendWebhook(title, desc, color)
+    if CONFIG.WebhookURL == "" then return end
+    local req = (syn and syn.request) or (http and http.request) or http_request or request
+    if not req then return end
+
+    local content = ""
+    if CONFIG.PingUserID ~= "" then
+        content = "<@" .. CONFIG.PingUserID .. ">"
+    end
+
+    local body = {
+        content = content,
+        embeds = {{
+            title = title,
+            description = desc or "",
+            color = color or 3447003,
+            footer = {text = "Yue Hub"},
+            timestamp = DateTime.now():ToIsoDate()
+        }}
+    }
+
+    pcall(function()
+        req({
+            Url = CONFIG.WebhookURL,
+            Method = "POST",
+            Headers = {["Content-Type"] = "application/json"},
+            Body = HttpService:JSONEncode(body)
+        })
+    end)
+end
+
+testBtn.MouseButton1Click:Connect(function()
+    sendWebhook("Test", "Webhook from Yue Hub works ✓", 5763719)
+    setStatus("Webhook sent")
+end)
+
+-- Auto Summon
+local function tryAutoSummon()
+    if not CONFIG.AutoSummon then return end
+    if not canFire("summon", 12) then return end
+
+    local summonRemote = findRemote({"summon"})
+    if not summonRemote then return end
+
+    local count = CONFIG.PerSummon == "x10" and 10 or 1
+    local banner = CONFIG.SummonBanner
+
+    pcall(function()
+        humanWait(1.0, 2.8)
+        summonRemote:FireServer(banner, count, CONFIG.UseTickets)
+    end)
+end
+
+-- Auto Sell
+local function tryAutoSell()
+    if not CONFIG.AutoSellUnits then return end
+    if CONFIG.AutoSellRarity == "None" then return end
+    if not canFire("sell", 10) then return end
+
+    local sellRemote = findRemote({"sell"})
+    if not sellRemote then return end
+
+    pcall(function()
+        humanWait(0.8, 2.0)
+        sellRemote:FireServer(CONFIG.AutoSellRarity, CONFIG.KeepShiny)
+    end)
+end
+
+-- Auto Buy Shop
+local function tryAutoBuyShop(shopType, itemsKey, enableKey)
+    if not CONFIG[enableKey] then return end
+    if CONFIG[itemsKey] == "None" then return end
+    if not canFire("buy_" .. shopType, 8) then return end
+
+    local buyRemote = findRemote({"buy", shopType}) or findRemote({shopType, "purchase"})
+    if not buyRemote then return end
+
+    pcall(function()
+        humanWait(1.0, 2.5)
+        buyRemote:FireServer(CONFIG[itemsKey])
+    end)
+end
+
+-- Auto Open Capsules
+local function tryOpenCapsules()
+    if not CONFIG.AutoOpenCapsules then return end
+    if CONFIG.CapsulesToOpen == "None" then return end
+    if not canFire("capsule", 10) then return end
+
+    local r = findRemote({"capsule", "open"})
+    if not r then return end
+
+    pcall(function()
+        humanWait(0.8, 1.8)
+        r:FireServer(CONFIG.CapsulesToOpen)
+    end)
+end
+
+-- Host start/stop
+startBtn.MouseButton1Click:Connect(function()
+    local r = findRemote({"start"}) or findRemote({"begin"})
+    if r and canFire("host_start", 5) then
+        humanWait(0.5, 1.2)
+        pcall(function() r:FireServer() end)
+        setStatus("Match started")
+    end
+end)
+
+stopBtn.MouseButton1Click:Connect(function()
+    local r = findRemote({"leave"}) or findRemote({"stop"})
+    if r and canFire("host_stop", 5) then
+        humanWait(0.3, 0.9)
+        pcall(function() r:FireServer() end)
+        setStatus("Stopped")
+    end
+end)
+
+-- Main loops
+task.spawn(function()
+    while task.wait(rand(2, 4)) do
+        if not Main.Parent then break end
+        pcall(scanInvites)
+        pcall(refreshPicks)
+    end
+end)
+
+task.spawn(function()
+    while task.wait(rand(3, 6)) do
+        if not Main.Parent then break end
+        pcall(claimScanner)
+    end
+end)
+
+task.spawn(function()
+    while task.wait(rand(5, 10)) do
+        if not Main.Parent then break end
+        pcall(tryAutoSummon)
+        pcall(tryAutoSell)
+        pcall(tryOpenCapsules)
+        pcall(function() tryAutoBuyShop("gold", "GoldShopItems", "AutoBuyGold") end)
+        pcall(function() tryAutoBuyShop("gambler", "GamblerShopItems", "AutoBuyGambler") end)
+    end
+end)
+
+task.spawn(function()
+    while task.wait(rand(60, 120)) do
+        if not Main.Parent then break end
+        if CONFIG.AutoRedeem and codeBox.Text ~= "" then
+            redeemCode(codeBox.Text)
+        end
+    end
+end)
+
+refreshPicks()
+setStatus("Ready")
+print("[Yue Hub] loaded — round 2 Misc active")
