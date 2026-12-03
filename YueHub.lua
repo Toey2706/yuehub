@@ -1015,6 +1015,7 @@ end
 
 local function clickInviteForName(targetName)
     local target = targetName:lower()
+    local inviteBtns = {}
     for _, desc in pairs(player.PlayerGui:GetDescendants()) do
         if not (desc:IsA("TextButton") or desc:IsA("ImageButton")) then continue end
         local btnTxt = ""
@@ -1024,17 +1025,24 @@ local function clickInviteForName(targetName)
         end)
         local nameMatch = (desc.Name or ""):lower():find("invite")
         if btnTxt:find("invite") or nameMatch then
-            local names = getAncestorNames(desc)
-            for _, nm in ipairs(names) do
-                local nmLow = nm:lower()
-                if nmLow == target or nmLow:find(target, 1, true) or target:find(nmLow, 1, true) then
-                    humanWait(0.4, 1.0)
-                    clickButton(desc)
-                    return true
-                end
+            table.insert(inviteBtns, desc)
+        end
+    end
+    print("[YueHub] found", #inviteBtns, "invite buttons; looking for", targetName)
+    for _, desc in ipairs(inviteBtns) do
+        local names = getAncestorNames(desc)
+        print("[YueHub] button", desc:GetFullName(), "ancestors have names:", table.concat(names, ", "))
+        for _, nm in ipairs(names) do
+            local nmLow = nm:lower()
+            if nmLow == target or nmLow:find(target, 1, true) or target:find(nmLow, 1, true) then
+                print("[YueHub] MATCH! clicking invite for", nm)
+                humanWait(0.4, 1.0)
+                clickButton(desc)
+                return true
             end
         end
     end
+    print("[YueHub] no match found for", targetName)
     return false
 end
 
