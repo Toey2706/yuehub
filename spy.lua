@@ -1,8 +1,6 @@
 -- super-spy v3 | visible Fluent log window | run BEFORE target hub
 
 local genv = getgenv and getgenv() or _G
-if genv.__SPY_ARMED then return end
-genv.__SPY_ARMED = true
 
 local Fluent = loadstring(game:HttpGet("https://github.com/dawid-scripts/Fluent/releases/latest/download/main.lua"))()
 local Window = Fluent:CreateWindow({
