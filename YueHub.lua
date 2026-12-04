@@ -71,7 +71,7 @@ AA.portalItems = function()
         pcall(function()
             local m = AA.Items[e.item_id]
             if m and m.usage and m.usage.type == "open_portal" then
-                out[#out + 1] = { label = (m.name or e.item_id) .. " [" .. tostring(e.uuid):sub(1, 6) .. "]", arg = e.uuid, count = 1 }
+                out[#out + 1] = { label = (m.name or e.item_id) .. " [" .. tostring(e.uuid):sub(1, 6) .. "]", arg = e.uuid, id = e.item_id, count = 1 }
             end
         end)
     end
@@ -80,7 +80,7 @@ AA.portalItems = function()
         pcall(function()
             local m = AA.Items[id]
             if m and m.usage and m.usage.type == "open_portal" and cnt > 0 then
-                grouped[id] = { label = (m.name or id) .. " x" .. cnt, arg = id, count = cnt }
+                grouped[id] = { label = (m.name or id) .. " x" .. cnt, arg = id, id = id, count = cnt }
             end
         end)
     end
@@ -94,6 +94,27 @@ local CONFIG = {
     PickedPlayers = {},
     PartyMode = "Join",
 }
+
+-- ===== persistence: survive server hops =====
+local CFG_FILE = "yuehub_config.json"
+local function cfgRead()
+    if isfile and isfile(CFG_FILE) then
+        local ok, t = pcall(function() return HttpService:JSONDecode(readfile(CFG_FILE)) end)
+        if ok and type(t) == "table" then return t end
+    end
+    return {}
+end
+local SAVED = cfgRead()
+local function cfgWrite()
+    pcall(function() if writefile then writefile(CFG_FILE, HttpService:JSONEncode(SAVED)) end end)
+end
+
+-- re-run self on the next server after a teleport (queue clears per hop, so we re-arm every load)
+do
+    local LOADER = 'loadstring(game:HttpGet("https://raw.githubusercontent.com/Toey2706/yuehub/main/YueHub.lua?x="..math.random(1,9999999)))()'
+    local q = (syn and syn.queue_on_teleport) or queue_on_teleport or queueonteleport or (fluxus and fluxus.queue_on_teleport)
+    if q then pcall(q, LOADER) end
+end
 
 local function rand(min, max) return min + math.random() * (max - min) end
 local function humanWait(min, max) task.wait(rand(min or 0.8, max or 2.4)) end
@@ -365,30 +386,43 @@ end
 if not AA.ok then
     Tabs.Portal:AddParagraph({ Title = "Unavailable", Content = "AA core not loaded (wrong game or update changed paths)." })
 else
-    local portalState = { arg = nil }
-    local portalMap = {}
+    -- portalState.arg = value passed to use_portal (uuid for unique / id for normal, changes per item)
+    -- portalState.pref = item_id of the chosen portal TYPE (stable, persisted across hops)
+    local portalState = { arg = nil, pref = SAVED.portalPref }
+    local portalMap, portalIds = {}, {}
 
     Tabs.Portal:AddSection("Portal")
     local PortalDrop = Tabs.Portal:AddDropdown("PortalItem", { Title = "Portal Item", Values = {}, Multi = false })
     local PortalInfo = Tabs.Portal:AddParagraph({ Title = "Found", Content = "..." })
     local function refreshPortals()
-        portalMap = {}
+        portalMap, portalIds = {}, {}
         local list = AA.portalItems()
-        local labels = {}
+        local labels, prefLabel = {}, nil
         for _, p in ipairs(list) do
             labels[#labels + 1] = p.label
             portalMap[p.label] = p.arg
+            portalIds[p.label] = p.id
+            if portalState.pref and p.id == portalState.pref then prefLabel = p.label end
         end
         PortalDrop:SetValues(labels)
         pcall(function() PortalInfo:SetDesc(#labels > 0 and (#labels .. " portal item(s) in inventory") or "no portal items — get one first") end)
-        if #labels > 0 and not portalState.arg then
-            portalState.arg = portalMap[labels[1]]
-            pcall(function() PortalDrop:SetValue(labels[1]) end)
+        -- lock onto the preferred type across hops; else fall back to first available
+        local pick = prefLabel or (not portalState.arg and labels[1]) or nil
+        if pick then
+            portalState.arg = portalMap[pick]
+            portalState.pref = portalIds[pick]
+            pcall(function() PortalDrop:SetValue(pick) end)
         end
     end
-    PortalDrop:OnChanged(function(v) portalState.arg = portalMap[v] end)
+    PortalDrop:OnChanged(function(v)
+        portalState.arg = portalMap[v]
+        portalState.pref = portalIds[v]
+        SAVED.portalPref = portalState.pref
+        cfgWrite()
+    end)
 
-    local FriendsOnly = Tabs.Portal:AddToggle("PortalFriendsOnly", { Title = "Friends Only", Default = false })
+    local FriendsOnly = Tabs.Portal:AddToggle("PortalFriendsOnly", { Title = "Friends Only", Default = SAVED.portalFriends == true })
+    FriendsOnly:OnChanged(function(v) SAVED.portalFriends = v cfgWrite() end)
 
     local function openPortal()
         if not portalState.arg then return false end
@@ -415,10 +449,11 @@ else
     Tabs.Portal:AddSection("Auto")
     local PortalInterval = Tabs.Portal:AddSlider("PortalInterval", {
         Title = "Retry Interval (s)",
-        Description = "Server ignores attempts while mid-run; set near your run length",
-        Default = 25, Min = 5, Max = 120, Rounding = 0,
+        Description = "Safety net; game_finished is the real trigger. Set near your run length",
+        Default = tonumber(SAVED.portalInterval) or 25, Min = 5, Max = 120, Rounding = 0,
     })
-    local PortalAuto = Tabs.Portal:AddToggle("PortalAuto", { Title = "Auto Portal (re-open on interval)", Default = false })
+    PortalInterval:OnChanged(function(v) SAVED.portalInterval = v cfgWrite() end)
+    local PortalAuto = Tabs.Portal:AddToggle("PortalAuto", { Title = "Auto Portal (survives server hops)", Default = false })
     local autoOpened = 0
     local function autoOpenNext(tag)
         if not Options.PortalAuto.Value then return end
@@ -430,6 +465,8 @@ else
     end
 
     PortalAuto:OnChanged(function(on)
+        SAVED.portalAuto = on
+        cfgWrite()
         if on then
             autoOpened = 0
             task.spawn(function()
@@ -457,6 +494,14 @@ else
     end)
 
     refreshPortals()
+
+    -- after a server hop: if Auto Portal was left on, resume it automatically
+    if SAVED.portalAuto then
+        task.spawn(function()
+            task.wait(rand(2, 4))
+            pcall(function() PortalAuto:SetValue(true) end)
+        end)
+    end
 end
 
 -- ===== MISC TAB =====
