@@ -39,9 +39,24 @@ local Window = Fluent:CreateWindow({
 
 local Tabs = {
     Party = Window:AddTab({ Title = "Party", Icon = "users" }),
+    Farm = Window:AddTab({ Title = "Summon Farm", Icon = "star" }),
     Misc = Window:AddTab({ Title = "Misc", Icon = "zap" }),
     Settings = Window:AddTab({ Title = "Settings", Icon = "settings" }),
 }
+
+-- ===== AA core framework (require game's own modules) =====
+local AA = { ok = false }
+pcall(function()
+    local Loader = require(RS.src.Loader)
+    AA.EP = Loader.load_client_service(nil, "EndpointsClient")
+    AA.Units = Loader.load_data(nil, "Units")
+    AA.Banners = Loader.load_data(nil, "Banners")
+    AA.session = AA.EP.session
+    if AA.EP and AA.Units and AA.session then AA.ok = true end
+end)
+AA.ownedUnits = function()
+    return AA.session.collection.collection_profile_data.owned_units
+end
 
 local Options = Fluent.Options
 
@@ -174,6 +189,98 @@ local StartMatchBtn = Tabs.Party:AddButton({
         end
     end
 })
+
+-- ===== SUMMON FARM TAB =====
+if not AA.ok then
+    Tabs.Farm:AddParagraph({ Title = "Unavailable", Content = "AA core not loaded (wrong game or update changed paths)." })
+else
+    local bannerNames = {}
+    for k in pairs(AA.Banners) do bannerNames[#bannerNames + 1] = tostring(k) end
+    if #bannerNames == 0 then bannerNames = { "Summer2026" } end
+
+    local farmState = { banner = bannerNames[1], currency = "gems10" }
+    local FarmSell = { Rare = false, Epic = false, Legendary = false, Mythic = false, Secret = false, Exclusive = false }
+
+    Tabs.Farm:AddDropdown("FarmBanner", { Title = "Banner", Values = bannerNames, Multi = false, Default = bannerNames[1],
+        Callback = function(v) farmState.banner = v end })
+    Tabs.Farm:AddDropdown("FarmCurrency", { Title = "Per Summon", Values = { "gems", "gems10", "ticket" }, Multi = false, Default = "gems10",
+        Callback = function(v) farmState.currency = v end })
+
+    Tabs.Farm:AddSection("Sell After Roll")
+    local FarmSellRarity = Tabs.Farm:AddDropdown("FarmSellRarity", {
+        Title = "Rarities To Sell",
+        Values = { "Rare", "Epic", "Legendary", "Mythic", "Secret", "Exclusive" },
+        Multi = true, Default = {}
+    })
+    FarmSellRarity:OnChanged(function(v)
+        for r in pairs(FarmSell) do FarmSell[r] = v[r] == true end
+    end)
+    local FarmKeepShiny = Tabs.Farm:AddToggle("FarmKeepShiny", { Title = "Keep Shiny", Default = true })
+
+    local function farmSnapshot()
+        local s = {}
+        for uuid in pairs(AA.ownedUnits()) do s[uuid] = true end
+        return s
+    end
+    local function farmCollect(onlyNew)
+        local out = {}
+        for uuid, u in pairs(AA.ownedUnits()) do
+            pcall(function()
+                if onlyNew and onlyNew[uuid] then return end
+                if u._locked then return end
+                local m = AA.Units[u.unit_id]
+                if m and FarmSell[m.rarity] then
+                    if u.shiny and Options.FarmKeepShiny.Value then return end
+                    out[#out + 1] = uuid
+                end
+            end)
+        end
+        return out
+    end
+    local function farmSell(onlyNew)
+        local out = farmCollect(onlyNew)
+        local sold = 0
+        for i = 1, #out, 40 do
+            local b = {}
+            for j = i, math.min(i + 39, #out) do b[#b + 1] = out[j] end
+            if pcall(function() AA.EP.invoke_server("sell_units", b) end) then sold = sold + #b end
+            task.wait(rand(0.3, 0.5))
+        end
+        return sold
+    end
+
+    Tabs.Farm:AddSection("Control")
+    Tabs.Farm:AddButton({ Title = "Roll Once", Callback = function()
+        pcall(function() AA.EP.invoke_server("buy_from_banner", farmState.banner, farmState.currency) end)
+        Fluent:Notify({ Title = "Yue Hub", Content = "Rolled " .. farmState.banner, Duration = 2 })
+    end })
+    Tabs.Farm:AddButton({ Title = "Roll + Sell New (1 cycle)", Callback = function()
+        task.spawn(function()
+            local before = farmSnapshot()
+            pcall(function() AA.EP.invoke_server("buy_from_banner", farmState.banner, farmState.currency) end)
+            task.wait(2.0)
+            local sold = farmSell(before)
+            Fluent:Notify({ Title = "Yue Hub", Content = "Sold " .. sold .. " new units", Duration = 3 })
+        end)
+    end })
+    local FarmRunning = Tabs.Farm:AddToggle("FarmRunning", { Title = "Start Farm (roll + sell loop)", Default = false })
+    FarmRunning:OnChanged(function(on)
+        if on then
+            task.spawn(function()
+                local rolls, total = 0, 0
+                while Options.FarmRunning.Value do
+                    local before = farmSnapshot()
+                    pcall(function() AA.EP.invoke_server("buy_from_banner", farmState.banner, farmState.currency) end)
+                    rolls = rolls + 1
+                    task.wait(2.0)
+                    total = total + farmSell(before)
+                    task.wait(rand(0.4, 0.8))
+                end
+                Fluent:Notify({ Title = "Yue Hub", Content = "Farm stopped. Rolls " .. rolls .. ", sold " .. total, Duration = 4 })
+            end)
+        end
+    end)
+end
 
 -- ===== MISC TAB =====
 Tabs.Misc:AddSection("Quests")
