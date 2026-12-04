@@ -53,6 +53,92 @@ local CONFIG = {
 local function rand(min, max) return min + math.random() * (max - min) end
 local function humanWait(min, max) task.wait(rand(min or 0.8, max or 2.4)) end
 
+-- ===== Auto Sell (real: owned_units + Units meta from memory) =====
+local sellUnitsRemote = RS:WaitForChild("endpoints"):WaitForChild("client_to_server"):WaitForChild("sell_units")
+
+local function _getOwnedUnits()
+    if not getgc then return nil end
+    for _, o in pairs(getgc(true)) do
+        if type(o) == "table" then
+            local ok, cpd = pcall(function() return rawget(o, "collection_profile_data") end)
+            if ok and type(cpd) == "table" then
+                local ou = rawget(cpd, "owned_units")
+                if type(ou) == "table" then return ou end
+            end
+        end
+    end
+end
+
+local function _getUnitsMeta(sampleIds)
+    local best, bestN = nil, 0
+    for _, o in pairs(getgc(true)) do
+        if type(o) == "table" then
+            local hit = false
+            for _, sid in ipairs(sampleIds) do
+                local ok, e = pcall(function() return rawget(o, sid) end)
+                if ok and type(e) == "table" then
+                    local okr = pcall(function() return e.rarity and e.name end)
+                    if okr and e.rarity and e.name then hit = true break end
+                end
+            end
+            if hit then
+                local n = 0 for _ in pairs(o) do n = n + 1 end
+                if n > bestN then best, bestN = o, n end
+            end
+        end
+    end
+    return best
+end
+
+local function _collectUnitsToSell()
+    local units = _getOwnedUnits()
+    if not units then return nil, "owned_units not found (unsupported executor?)" end
+    local wanted = Options.SellRarity.Value or {}
+    local anyWanted = false
+    for _, v in pairs(wanted) do if v then anyWanted = true break end end
+    if not anyWanted then return {}, "no rarity selected" end
+    local sampleIds = {}
+    for _, u in pairs(units) do
+        if u.unit_id then sampleIds[#sampleIds + 1] = u.unit_id if #sampleIds >= 10 then break end end
+    end
+    local meta = _getUnitsMeta(sampleIds)
+    if not meta then return nil, "Units meta not found" end
+    local keep = Options.KeepShiny.Value
+    local out = {}
+    for uuid, u in pairs(units) do
+        pcall(function()
+            local m = meta[u.unit_id]
+            if not m then return end
+            if wanted[m.rarity] then
+                if u.shiny and keep then return end
+                out[#out + 1] = uuid
+            end
+        end)
+    end
+    return out
+end
+
+function sellUnitsOnce()
+    local uuids, err = _collectUnitsToSell()
+    if not uuids then
+        Fluent:Notify({ Title = "Yue Hub", Content = "Sell failed: " .. tostring(err), Duration = 4 })
+        return 0
+    end
+    if #uuids == 0 then
+        Fluent:Notify({ Title = "Yue Hub", Content = "No units matched", Duration = 3 })
+        return 0
+    end
+    local sold = 0
+    for i = 1, #uuids, 40 do
+        local batch = {}
+        for j = i, math.min(i + 39, #uuids) do batch[#batch + 1] = uuids[j] end
+        if pcall(function() sellUnitsRemote:InvokeServer(batch) end) then sold = sold + #batch end
+        task.wait(rand(0.3, 0.6))
+    end
+    Fluent:Notify({ Title = "Yue Hub", Content = "Sold " .. sold .. " units", Duration = 3 })
+    return sold
+end
+
 local RateLimit = {}
 local function canFire(key, perMin)
     perMin = perMin or 20
@@ -191,13 +277,18 @@ local AutoLoadAfterTP = Tabs.Misc:AddToggle("AutoLoadAfterTP", { Title = "Auto L
 
 Tabs.Misc:AddSection("Auto Sell Units")
 local SellRarity = Tabs.Misc:AddDropdown("SellRarity", {
-    Title = "Rarities",
-    Values = {"None", "Common", "Rare", "Epic", "Legendary"},
-    Multi = false,
-    Default = "None"
+    Title = "Rarities To Sell",
+    Values = {"Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Secret", "Exclusive", "Godly"},
+    Multi = true,
+    Default = {}
 })
 local KeepShiny = Tabs.Misc:AddToggle("KeepShiny", { Title = "Keep Shiny", Default = true })
-local AutoSellUnits = Tabs.Misc:AddToggle("AutoSellUnits", { Title = "Enable Auto Sell", Default = false })
+Tabs.Misc:AddButton({
+    Title = "Sell Now",
+    Description = "Sell owned units matching selected rarities once",
+    Callback = function() task.spawn(sellUnitsOnce) end
+})
+local AutoSellUnits = Tabs.Misc:AddToggle("AutoSellUnits", { Title = "Enable Auto Sell (loop)", Default = false })
 
 Tabs.Misc:AddSection("Webhook")
 local WebhookURL = Tabs.Misc:AddInput("WebhookURL", {
@@ -496,13 +587,8 @@ task.spawn(function()
             end
         end
 
-        if Options.AutoSellUnits.Value and Options.SellRarity.Value ~= "None" and canFire("sell", 10) then
-            for _, r in pairs(RS:GetDescendants()) do
-                if r:IsA("RemoteEvent") and r.Name:lower():find("sell") then
-                    pcall(function() r:FireServer(Options.SellRarity.Value, Options.KeepShiny.Value) end)
-                    break
-                end
-            end
+        if Options.AutoSellUnits.Value and canFire("sell", 6) then
+            pcall(sellUnitsOnce)
         end
 
         if Options.AutoOpenCapsules.Value and Options.CapsulesToOpen.Value ~= "None" and canFire("capsule", 10) then
