@@ -1,15 +1,14 @@
--- autosell REAL v3 | UNITS (not items) | AA
+-- autosell REAL v4 | UNITS | AA
 local RS = game:GetService("ReplicatedStorage")
 local sellRemote = RS.endpoints.client_to_server:WaitForChild("sell_units")
 
 local Fluent = loadstring(game:HttpGet("https://github.com/dawid-scripts/Fluent/releases/latest/download/main.lua"))()
-local Win = Fluent:CreateWindow({ Title="AutoSell", SubTitle="v3 units", TabWidth=130, Size=UDim2.fromOffset(600,470), Acrylic=false, Theme="Dark", MinimizeKey=Enum.KeyCode.RightShift })
+local Win = Fluent:CreateWindow({ Title="AutoSell", SubTitle="v4 units", TabWidth=130, Size=UDim2.fromOffset(600,470), Acrylic=false, Theme="Dark", MinimizeKey=Enum.KeyCode.RightShift })
 local Tab = Win:AddTab({ Title="Sell" })
 local info = Tab:AddParagraph({ Title="out", Content="SCAN first" })
 local function setinfo(s) pcall(function() info:SetDesc(s) end) print("[AS] "..s) end
 local function ck(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
 
--- owned_units: value has .unit_id + .shiny, key = uuid
 local function getOwnedUnits()
     for _, o in pairs(getgc(true)) do
         if type(o)=="table" then
@@ -22,18 +21,26 @@ local function getOwnedUnits()
     end
 end
 
--- Units meta: table where meta[sampleUnitId] has .rarity
-local function getUnitsMeta(sampleUnitId)
-    if not sampleUnitId then return end
+-- LARGEST table where meta[sampleId] has .rarity+.name
+local function getUnitsMeta(sampleIds)
+    local best, bestN = nil, 0
     for _, o in pairs(getgc(true)) do
         if type(o)=="table" then
-            local ok, e = pcall(function() return rawget(o, sampleUnitId) end)
-            if ok and type(e)=="table" then
-                local okr = pcall(function() return e.rarity and e.name end)
-                if okr and e.rarity and e.name then return o end
+            local hit=false
+            for _, sid in ipairs(sampleIds) do
+                local ok, e = pcall(function() return rawget(o, sid) end)
+                if ok and type(e)=="table" then
+                    local okr = pcall(function() return e.rarity and e.name end)
+                    if okr and e.rarity and e.name then hit=true break end
+                end
+            end
+            if hit then
+                local n=ck(o)
+                if n>bestN then best,bestN=o,n end
             end
         end
     end
+    return best, bestN
 end
 
 local SELL = { Common=false, Uncommon=false, Rare=false, Epic=false, Legendary=false, Mythic=false, Secret=false, Exclusive=false, Godly=false }
@@ -46,15 +53,16 @@ Tab:AddToggle("ks", { Title="Keep Shiny", Default=true, Callback=function(v) kee
 local function collect()
     local units = getOwnedUnits()
     if not units then setinfo("owned_units NOT found"); return end
-    local sampleId
-    for _, u in pairs(units) do if u.unit_id then sampleId=u.unit_id break end end
-    local meta = getUnitsMeta(sampleId)
-    if not meta then setinfo("Units meta NOT found (sample="..tostring(sampleId)..")"); return end
+    local sampleIds={}
+    for _, u in pairs(units) do if u.unit_id then sampleIds[#sampleIds+1]=u.unit_id if #sampleIds>=10 then break end end end
+    local meta, metaN = getUnitsMeta(sampleIds)
+    if not meta then setinfo("Units meta NOT found samples="..table.concat(sampleIds,",")); return end
     local out, counts, seen = {}, {}, {}
+    local unresolved={}
     for uuid, u in pairs(units) do
         pcall(function()
             local m = meta[u.unit_id]
-            if not m then return end
+            if not m then unresolved[#unresolved+1]=tostring(u.unit_id) return end
             local rar = m.rarity
             seen[rar] = (seen[rar] or 0) + 1
             if SELL[rar] then
@@ -64,10 +72,13 @@ local function collect()
             end
         end)
     end
+    local resolved=0 for _,c in pairs(seen) do resolved=resolved+c end
     local sp, sv = {}, {}
     for r,c in pairs(counts) do sp[#sp+1]=r.."="..c end
     for r,c in pairs(seen) do sv[#sv+1]=r.."="..c end
-    setinfo("owned total="..ck(units).."\nSELL: "..(#sp>0 and table.concat(sp," ") or "0").."\nall owned: "..table.concat(sv," "))
+    local ur = ""
+    if #unresolved>0 then ur = "\nunresolved("..#unresolved.."): "..table.concat({unresolved[1],unresolved[2],unresolved[3]}, ",") end
+    setinfo("owned="..ck(units).." resolved="..resolved.." metaN="..tostring(metaN).."\nSELL: "..(#sp>0 and table.concat(sp," ") or "0").."\nowned: "..table.concat(sv," ")..ur)
     return out
 end
 
