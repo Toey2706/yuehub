@@ -259,6 +259,28 @@ Tabs.Party:AddButton({
     end
 })
 
+Tabs.Party:AddSection("Party Guard")
+local PartyGuard = Tabs.Party:AddToggle("PartyGuard", {
+    Title = "Wait For Full Party",
+    Description = "If a member drops mid-run, bail to lobby and wait / re-invite",
+    Default = false
+})
+local GuardSize = Tabs.Party:AddSlider("GuardSize", {
+    Title = "Expected Party Size",
+    Description = "Hold until this many are in the party",
+    Default = 2, Min = 2, Max = 6, Rounding = 0,
+})
+local BailOnDrop = Tabs.Party:AddToggle("BailOnDrop", {
+    Title = "Bail To Lobby On Drop",
+    Description = "Leave the run the moment the party drops below size",
+    Default = true
+})
+local GuardInfo = Tabs.Party:AddParagraph({ Title = "Guard", Content = "off" })
+
+-- shared flag so Auto Portal holds while the party is incomplete
+local genv = (getgenv and getgenv()) or _G
+genv.YH_HOLD_PORTAL = genv.YH_HOLD_PORTAL or false
+
 if AA.ok then
     pcall(function()
         AA.EP.connect_endpoint("party_invite_received", function(from)
@@ -268,6 +290,67 @@ if AA.ok then
             pcall(function() AA.EP.invoke_server("party_respond_invite", from, true) end)
             task.wait(0.4) pcall(refreshStatus)
         end)
+    end)
+
+    -- track whether we're inside a run (so we only bail when actually playing)
+    local inRun = false
+    pcall(function() AA.EP.connect_endpoint("matchmaking_started", function() inRun = true end) end)
+    pcall(function() AA.EP.connect_endpoint("matchmaking_ended", function() inRun = false end) end)
+    pcall(function() AA.EP.connect_endpoint("game_finished", function() inRun = false end) end)
+
+    local bailing = false
+    local function bailToLobby()
+        if bailing then return end
+        bailing = true
+        pcall(function() AA.EP.invoke_server("teleport_back_to_lobby") end)
+        task.delay(6, function() bailing = false end)
+    end
+
+    task.spawn(function()
+        while true do
+            if Options.PartyGuard.Value then
+                local members = partyMembers()
+                local count = #members
+                local need = Options.GuardSize.Value or 2
+                local full = count >= need
+
+                genv.YH_HOLD_PORTAL = not full
+
+                -- a member is missing: bail out of the run to go collect them
+                if not full and inRun and Options.BailOnDrop.Value then
+                    bailToLobby()
+                end
+
+                -- re-invite picked players who are in the server but not in our party
+                if not full and AA.ok and inParty() then
+                    for _, name in ipairs(CONFIG.PickedPlayers) do
+                        local p = Players:FindFirstChild(name)
+                        if p and partyId(p) ~= partyId() then
+                            partyInvite(p)
+                            humanWait(0.6, 1.2)
+                        end
+                    end
+                end
+
+                pcall(function()
+                    GuardInfo:SetDesc(string.format("%d/%d %s%s", count, need,
+                        full and "full" or "WAITING",
+                        inRun and " | in run" or " | lobby"))
+                end)
+            else
+                genv.YH_HOLD_PORTAL = false
+                pcall(function() GuardInfo:SetDesc("off") end)
+            end
+            task.wait(2)
+        end
+    end)
+
+    -- a picked member rejoins the server -> pull them back into the party
+    Players.PlayerAdded:Connect(function(p)
+        task.wait(rand(1.5, 3))
+        if Options.PartyGuard.Value and isPicked(p.Name) and inParty() and partyId(p) ~= partyId() then
+            partyInvite(p)
+        end
     end)
 end
 
@@ -474,8 +557,10 @@ else
     PortalInterval:OnChanged(function(v) SAVED.portalInterval = v cfgWrite() end)
     local PortalAuto = Tabs.Portal:AddToggle("PortalAuto", { Title = "Auto Portal (survives server hops)", Default = false })
     local autoOpened = 0
+    local genv2 = (getgenv and getgenv()) or _G
     local function autoOpenNext(tag)
         if not Options.PortalAuto.Value then return end
+        if genv2.YH_HOLD_PORTAL then return end -- party guard: wait until party is full
         refreshPortals()
         if portalState.arg and openPortal() then
             autoOpened = autoOpened + 1
