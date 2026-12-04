@@ -237,6 +237,23 @@ else
         end
         return out
     end
+    local function farmCountNew(before)
+        local n = 0
+        for uuid in pairs(AA.ownedUnits()) do if not before[uuid] then n = n + 1 end end
+        return n
+    end
+    local function farmWaitNew(before, expected, timeout)
+        local t0 = os.clock()
+        local last, stable = -1, 0
+        while os.clock() - t0 < (timeout or 8) do
+            local n = farmCountNew(before)
+            if n == last then stable = stable + 1 else stable, last = 0, n end
+            if n >= expected and stable >= 2 then return n end
+            if stable >= 4 and n > 0 then return n end
+            task.wait(0.1)
+        end
+        return last
+    end
     local function farmSell(onlyNew)
         local out = farmCollect(onlyNew)
         local sold = 0
@@ -257,8 +274,9 @@ else
     Tabs.Farm:AddButton({ Title = "Roll + Sell New (1 cycle)", Callback = function()
         task.spawn(function()
             local before = farmSnapshot()
+            local expect = farmState.currency == "gems10" and 10 or 1
             pcall(function() AA.EP.invoke_server("buy_from_banner", farmState.banner, farmState.currency) end)
-            task.wait(2.0)
+            farmWaitNew(before, expect, 8)
             local sold = farmSell(before)
             Fluent:Notify({ Title = "Yue Hub", Content = "Sold " .. sold .. " new units", Duration = 3 })
         end)
@@ -270,9 +288,10 @@ else
                 local rolls, total = 0, 0
                 while Options.FarmRunning.Value do
                     local before = farmSnapshot()
+                    local expect = farmState.currency == "gems10" and 10 or 1
                     pcall(function() AA.EP.invoke_server("buy_from_banner", farmState.banner, farmState.currency) end)
                     rolls = rolls + 1
-                    task.wait(2.0)
+                    farmWaitNew(before, expect, 8)
                     total = total + farmSell(before)
                     task.wait(rand(0.4, 0.8))
                 end
