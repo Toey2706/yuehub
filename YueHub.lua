@@ -278,7 +278,7 @@ local AutoLoadAfterTP = Tabs.Misc:AddToggle("AutoLoadAfterTP", { Title = "Auto L
 Tabs.Misc:AddSection("Auto Sell Units")
 local SellRarity = Tabs.Misc:AddDropdown("SellRarity", {
     Title = "Rarities To Sell",
-    Values = {"Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Secret", "Exclusive", "Godly"},
+    Values = {"Rare", "Epic", "Legendary", "Mythic", "Secret", "Exclusive"},
     Multi = true,
     Default = {}
 })
