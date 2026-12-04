@@ -167,9 +167,28 @@ local function refreshStatus()
     local m = partyMembers()
     local names = {}
     for _, p in ipairs(m) do names[#names + 1] = (p == player and (p.Name .. " (you)")) or p.Name end
-    local head = inParty() and ((isOwner() and "owner" or "member") .. " | " .. #m .. "/6") or "not in a party"
+    local head = inParty() and ((isOwner() and "HOST" or "member") .. " | " .. #m .. "/6") or "not in a party (invite someone to host)"
     pcall(function() PartyStatus:SetDesc(head .. "\n" .. table.concat(names, ", ")) end)
 end
+
+Tabs.Party:AddSection("Host")
+Tabs.Party:AddButton({
+    Title = "Host Party (invite picked)",
+    Description = "Inviting makes you the party owner/host — no separate create step",
+    Callback = function()
+        task.spawn(function()
+            if not AA.ok then Fluent:Notify({ Title = "Yue Hub", Content = "AA core not loaded", Duration = 3 }) return end
+            if #CONFIG.PickedPlayers == 0 then Fluent:Notify({ Title = "Yue Hub", Content = "Pick players to host with first", Duration = 3 }) return end
+            local sent = 0
+            for _, name in ipairs(CONFIG.PickedPlayers) do
+                local p = Players:FindFirstChild(name)
+                if p then humanWait(0.5, 1.2) if partyInvite(p) then sent = sent + 1 end end
+            end
+            task.wait(0.5) pcall(refreshStatus)
+            Fluent:Notify({ Title = "Yue Hub", Content = "Hosting — invited " .. sent .. " player(s)", Duration = 3 })
+        end)
+    end
+})
 
 Tabs.Party:AddSection("Auto Accept")
 local AutoAccept = Tabs.Party:AddToggle("AutoAccept", {
