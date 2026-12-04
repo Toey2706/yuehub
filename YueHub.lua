@@ -1,24 +1,357 @@
+local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local VirtualUser = game:GetService("VirtualUser")
+local player = Players.LocalPlayer
 
+print("[Yue Hub] loading Fluent...")
 local ok, Fluent = pcall(function()
-    return loadstring(game:HttpGet("https://github.com/dawid-scripts/Fluent/releases/latest/download/main.lua"))()
+    return loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Main.lua"))()
 end)
-if not ok or not Fluent then return end
+if not ok then
+    warn("[Yue Hub] Fluent raw failed, trying releases...")
+    ok, Fluent = pcall(function()
+        return loadstring(game:HttpGet("https://github.com/dawid-scripts/Fluent/releases/latest/download/main.lua"))()
+    end)
+end
+if not ok or not Fluent then
+    warn("[Yue Hub] Fluent FAILED to load:", tostring(Fluent))
+    return
+end
+print("[Yue Hub] Fluent loaded OK")
 
-local c2s = RS:WaitForChild("endpoints"):WaitForChild("client_to_server")
-local count = #c2s:GetChildren()
+local SaveManager, InterfaceManager
+pcall(function()
+    SaveManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/SaveManager.lua"))()
+    InterfaceManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/InterfaceManager.lua"))()
+end)
 
 local Window = Fluent:CreateWindow({
-    Title = "YH",
-    SubTitle = "B",
+    Title = "Yue Hub",
+    SubTitle = "by Toey",
     TabWidth = 160,
-    Size = UDim2.fromOffset(500, 400),
+    Size = UDim2.fromOffset(580, 460),
     Acrylic = true,
     Theme = "Dark",
     MinimizeKey = Enum.KeyCode.LeftControl
 })
 
-local Tab = Window:AddTab({ Title = "Main", Icon = "" })
-Tab:AddParagraph({ Title = "endpoints found", Content = tostring(count) })
+local Tabs = {
+    Party = Window:AddTab({ Title = "Party", Icon = "users" }),
+    Misc = Window:AddTab({ Title = "Misc", Icon = "zap" }),
+    Settings = Window:AddTab({ Title = "Settings", Icon = "settings" }),
+}
 
-Fluent:Notify({ Title = "YH", Content = "loaded B", Duration = 2 })
+local Options = Fluent.Options
+
+local CONFIG = {
+    PickedPlayers = {},
+    PartyMode = "Join",
+}
+
+local function rand(min, max) return min + math.random() * (max - min) end
+local function humanWait(min, max) task.wait(rand(min or 0.8, max or 2.4)) end
+
+local RateLimit = {}
+local function canFire(key, perMin)
+    perMin = perMin or 20
+    RateLimit[key] = RateLimit[key] or {}
+    local now = tick()
+    local fresh = {}
+    for _, t in ipairs(RateLimit[key]) do
+        if now - t < 60 then table.insert(fresh, t) end
+    end
+    RateLimit[key] = fresh
+    if #fresh >= perMin then return false end
+    table.insert(fresh, now)
+    return true
+end
+
+-- ===== PARTY TAB =====
+local PartySection1 = Tabs.Party:AddSection("Settings")
+
+local JoinCreateToggle = Tabs.Party:AddToggle("JoinAndCreate", {
+    Title = "Join & Create",
+    Description = "Create party then accept joins",
+    Default = true
+})
+
+local ModeDropdown = Tabs.Party:AddDropdown("PartyMode", {
+    Title = "Mode",
+    Values = {"Host", "Join"},
+    Multi = false,
+    Default = "Join"
+})
+ModeDropdown:OnChanged(function(v) CONFIG.PartyMode = v end)
+
+local AcceptFromDropdown = Tabs.Party:AddDropdown("AcceptFrom", {
+    Title = "Accept Invite From",
+    Values = {"All", "Friends", "Picked"},
+    Multi = false,
+    Default = "Picked"
+})
+
+local RegroupToggle = Tabs.Party:AddToggle("Regroup", {
+    Title = "Regroup If Disconnect",
+    Default = true
+})
+
+local WhenDropdown = Tabs.Party:AddDropdown("When", {
+    Title = "When",
+    Values = {"Leave Now", "After Match"},
+    Multi = false,
+    Default = "Leave Now"
+})
+
+local AutoInviteToggle = Tabs.Party:AddToggle("AutoInvite", {
+    Title = "Auto Invite Picked",
+    Description = "Loop invite picked players every 10-15s",
+    Default = false
+})
+
+Tabs.Party:AddSection("Players In Server")
+
+local playerDropdown = Tabs.Party:AddDropdown("PickedPlayers", {
+    Title = "Picked Players",
+    Description = "Multi-select players to invite/accept from",
+    Values = {},
+    Multi = true,
+    Default = {}
+})
+
+local function refreshPlayerList()
+    local names = {}
+    for _, p in pairs(Players:GetPlayers()) do
+        if p ~= player then table.insert(names, p.Name) end
+    end
+    playerDropdown:SetValues(names)
+end
+
+playerDropdown:OnChanged(function(value)
+    CONFIG.PickedPlayers = {}
+    for name, enabled in pairs(value) do
+        if enabled then table.insert(CONFIG.PickedPlayers, name) end
+    end
+end)
+
+Players.PlayerAdded:Connect(function() task.wait(0.3) pcall(refreshPlayerList) end)
+Players.PlayerRemoving:Connect(function() task.wait(0.3) pcall(refreshPlayerList) end)
+
+Tabs.Party:AddSection("Actions")
+
+local InviteBtn = Tabs.Party:AddButton({
+    Title = "Invite Picked Now",
+    Description = "Click Invite buttons in Party UI for picked players",
+    Callback = function()
+        task.spawn(function()
+            if #CONFIG.PickedPlayers == 0 then
+                Fluent:Notify({ Title = "Yue Hub", Content = "Pick players first", Duration = 3 })
+                return
+            end
+            local count = 0
+            for _, name in ipairs(CONFIG.PickedPlayers) do
+                humanWait(0.5, 1.2)
+                if clickInviteForName and clickInviteForName(name) then
+                    count = count + 1
+                end
+            end
+            Fluent:Notify({ Title = "Yue Hub", Content = "Invited " .. count .. " / " .. #CONFIG.PickedPlayers, Duration = 3 })
+        end)
+    end
+})
+
+local StartMatchBtn = Tabs.Party:AddButton({
+    Title = "Start Match",
+    Callback = function()
+        local r
+        for _, x in pairs(RS:GetDescendants()) do
+            if x:IsA("RemoteEvent") and x.Name:lower():find("start") then r = x break end
+        end
+        if r and canFire("start", 5) then
+            pcall(function() r:FireServer() end)
+            Fluent:Notify({ Title = "Yue Hub", Content = "Start fired", Duration = 2 })
+        end
+    end
+})
+
+-- ===== MISC TAB =====
+Tabs.Misc:AddSection("Quests")
+local AutoTakeMissions = Tabs.Misc:AddToggle("AutoTakeMissions", { Title = "Auto Take Missions", Default = false })
+local AutoTakeNPCDaily = Tabs.Misc:AddToggle("AutoTakeNPCDaily", { Title = "Auto Take NPC Daily", Default = false })
+local AutoClaimQuests = Tabs.Misc:AddToggle("AutoClaimQuests", { Title = "Auto Claim Quests", Default = false })
+local AutoClaimBattlepass = Tabs.Misc:AddToggle("AutoClaimBattlepass", { Title = "Auto Claim Battlepass", Default = false })
+local AutoClaimDaily = Tabs.Misc:AddToggle("AutoClaimDaily", { Title = "Auto Claim Daily Reward", Default = false })
+local AutoClaimLevel = Tabs.Misc:AddToggle("AutoClaimLevel", { Title = "Auto Claim Level Rewards", Default = false })
+
+Tabs.Misc:AddSection("Utility")
+local AntiAFK = Tabs.Misc:AddToggle("AntiAFK", { Title = "Anti AFK", Default = true })
+local AutoReconnect = Tabs.Misc:AddToggle("AutoReconnect", { Title = "Auto Reconnect On Disconnect", Default = true })
+local AutoLoadAfterTP = Tabs.Misc:AddToggle("AutoLoadAfterTP", { Title = "Auto Load After Teleport", Default = false })
+
+Tabs.Misc:AddSection("Auto Sell Units")
+local SellRarity = Tabs.Misc:AddDropdown("SellRarity", {
+    Title = "Rarities",
+    Values = {"None", "Common", "Rare", "Epic", "Legendary"},
+    Multi = false,
+    Default = "None"
+})
+local KeepShiny = Tabs.Misc:AddToggle("KeepShiny", { Title = "Keep Shiny", Default = true })
+local AutoSellUnits = Tabs.Misc:AddToggle("AutoSellUnits", { Title = "Enable Auto Sell", Default = false })
+
+Tabs.Misc:AddSection("Webhook")
+local WebhookURL = Tabs.Misc:AddInput("WebhookURL", {
+    Title = "Discord Webhook URL",
+    Placeholder = "https://discord.com/api/webhooks/...",
+    Default = "",
+    Numeric = false,
+    Finished = true
+})
+local PingUserID = Tabs.Misc:AddInput("PingUserID", {
+    Title = "Ping User ID",
+    Placeholder = "Discord user ID",
+    Default = "",
+    Numeric = false,
+    Finished = true
+})
+local SendOnMatchEnd = Tabs.Misc:AddToggle("SendOnMatchEnd", { Title = "Send On Match End", Default = false })
+local SendOnDungeonChest = Tabs.Misc:AddToggle("SendOnDungeonChest", { Title = "Send On Dungeon Chest", Default = false })
+local SendOnDailyQuests = Tabs.Misc:AddToggle("SendOnDailyQuests", { Title = "Send On Daily Quests", Default = false })
+local PingOnSecret = Tabs.Misc:AddToggle("PingOnSecret", { Title = "Ping On Secret Drops", Default = false })
+
+Tabs.Misc:AddButton({
+    Title = "Test Webhook",
+    Callback = function()
+        local url = Options.WebhookURL.Value
+        if url == "" then return end
+        local req = (syn and syn.request) or http_request or request
+        if not req then
+            Fluent:Notify({ Title = "Yue Hub", Content = "Executor has no http request", Duration = 3 })
+            return
+        end
+        local ping = Options.PingUserID.Value
+        local body = {
+            content = ping ~= "" and ("<@" .. ping .. ">") or "",
+            embeds = {{ title = "Test", description = "Yue Hub webhook works", color = 5763719, footer = {text = "Yue Hub"}}}
+        }
+        pcall(function()
+            req({ Url = url, Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = HttpService:JSONEncode(body) })
+        end)
+        Fluent:Notify({ Title = "Yue Hub", Content = "Webhook sent", Duration = 2 })
+    end
+})
+
+Tabs.Misc:AddSection("Auto Summon")
+local SummonBanner = Tabs.Misc:AddDropdown("SummonBanner", {
+    Title = "Banner",
+    Values = {"Featured", "Standard", "Shiny"},
+    Multi = false,
+    Default = "Featured"
+})
+local PerSummon = Tabs.Misc:AddDropdown("PerSummon", {
+    Title = "Per Summon",
+    Values = {"x1", "x10"},
+    Multi = false,
+    Default = "x10"
+})
+local KeepAtLeast = Tabs.Misc:AddInput("KeepAtLeast", {
+    Title = "Keep Gems At Least",
+    Placeholder = "0",
+    Default = "0",
+    Numeric = true,
+    Finished = true
+})
+local UseTickets = Tabs.Misc:AddToggle("UseTickets", { Title = "Use Tickets First", Default = true })
+local StopOnMythic = Tabs.Misc:AddToggle("StopOnMythic", { Title = "Stop On Mythic", Default = false })
+local AutoSummon = Tabs.Misc:AddToggle("AutoSummon", { Title = "Enable Auto Summon", Default = false })
+
+Tabs.Misc:AddSection("Codes")
+local CodeInput = Tabs.Misc:AddInput("CodeInput", {
+    Title = "Code",
+    Placeholder = "Type code or codes (comma separated)",
+    Default = "",
+    Numeric = false,
+    Finished = true
+})
+
+Tabs.Misc:AddButton({
+    Title = "Redeem",
+    Callback = function()
+        local code = Options.CodeInput.Value
+        if code == "" then return end
+        for _, r in pairs(RS:GetDescendants()) do
+            if r:IsA("RemoteEvent") and (r.Name:lower():find("redeem") or r.Name:lower():find("code")) then
+                pcall(function() r:FireServer(code) end)
+                Fluent:Notify({ Title = "Yue Hub", Content = "Code sent: " .. code, Duration = 2 })
+                return
+            end
+        end
+    end
+})
+
+Tabs.Misc:AddButton({
+    Title = "Redeem All (comma separated)",
+    Callback = function()
+        task.spawn(function()
+            local list = Options.CodeInput.Value
+            for c in string.gmatch(list, "([^,%s]+)") do
+                for _, r in pairs(RS:GetDescendants()) do
+                    if r:IsA("RemoteEvent") and (r.Name:lower():find("redeem") or r.Name:lower():find("code")) then
+                        pcall(function() r:FireServer(c) end)
+                        break
+                    end
+                end
+                humanWait(1.2, 2.5)
+            end
+            Fluent:Notify({ Title = "Yue Hub", Content = "All codes sent", Duration = 2 })
+        end)
+    end
+})
+
+local AutoRedeem = Tabs.Misc:AddToggle("AutoRedeem", { Title = "Auto Redeem (loop)", Default = false })
+
+Tabs.Misc:AddSection("Auto Buy")
+local GoldShopItems = Tabs.Misc:AddDropdown("GoldShopItems", {
+    Title = "Gold Shop Items",
+    Values = {"None", "All", "Gems", "Tickets"},
+    Multi = false,
+    Default = "None"
+})
+local AutoBuyGold = Tabs.Misc:AddToggle("AutoBuyGold", { Title = "Auto Buy Gold Shop", Default = false })
+local GamblerItems = Tabs.Misc:AddDropdown("GamblerItems", {
+    Title = "Gambler Shop Items",
+    Values = {"None", "All", "Shiny"},
+    Multi = false,
+    Default = "None"
+})
+local AutoBuyGambler = Tabs.Misc:AddToggle("AutoBuyGambler", { Title = "Auto Buy Gambler Shop", Default = false })
+
+Tabs.Misc:AddSection("Auto Open Capsules")
+local CapsulesToOpen = Tabs.Misc:AddDropdown("CapsulesToOpen", {
+    Title = "Capsules",
+    Values = {"None", "All", "Basic", "Premium"},
+    Multi = false,
+    Default = "None"
+})
+local AutoOpenCapsules = Tabs.Misc:AddToggle("AutoOpenCapsules", { Title = "Enable", Default = false })
+
+if InterfaceManager and SaveManager then
+    pcall(function()
+        InterfaceManager:SetLibrary(Fluent)
+        SaveManager:SetLibrary(Fluent)
+        SaveManager:IgnoreThemeSettings()
+        SaveManager:SetIgnoreIndexes({})
+        InterfaceManager:SetFolder("YueHub")
+        SaveManager:SetFolder("YueHub/configs")
+        InterfaceManager:BuildInterfaceSection(Tabs.Settings)
+        SaveManager:BuildConfigSection(Tabs.Settings)
+    end)
+end
+
+Window:SelectTab(1)
+
+Fluent:Notify({
+    Title = "Yue Hub",
+    Content = "Loaded. Press LeftControl to toggle UI.",
+    Duration = 4
+})
