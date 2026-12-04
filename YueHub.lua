@@ -40,6 +40,7 @@ local Window = Fluent:CreateWindow({
 local Tabs = {
     Party = Window:AddTab({ Title = "Party", Icon = "users" }),
     Farm = Window:AddTab({ Title = "Summon Farm", Icon = "star" }),
+    Portal = Window:AddTab({ Title = "Auto Portal", Icon = "git-branch" }),
     Misc = Window:AddTab({ Title = "Misc", Icon = "zap" }),
     Settings = Window:AddTab({ Title = "Settings", Icon = "settings" }),
 }
@@ -51,11 +52,40 @@ pcall(function()
     AA.EP = Loader.load_client_service(nil, "EndpointsClient")
     AA.Units = Loader.load_data(nil, "Units")
     AA.Banners = Loader.load_data(nil, "Banners")
+    AA.Items = Loader.load_data(nil, "Items")
     AA.session = AA.EP.session
     if AA.EP and AA.Units and AA.session then AA.ok = true end
 end)
 AA.ownedUnits = function()
     return AA.session.collection.collection_profile_data.owned_units
+end
+AA.inv = function()
+    return AA.session.inventory.inventory_profile_data
+end
+-- portal items: meta.usage.type == "open_portal". returns { {label,arg,count}, ... }
+AA.portalItems = function()
+    local out, seen = {}, {}
+    local ok2, inv = pcall(AA.inv)
+    if not ok2 or not inv then return out end
+    for _, e in ipairs(inv.unique_items or {}) do
+        pcall(function()
+            local m = AA.Items[e.item_id]
+            if m and m.usage and m.usage.type == "open_portal" then
+                out[#out + 1] = { label = (m.name or e.item_id) .. " [" .. tostring(e.uuid):sub(1, 6) .. "]", arg = e.uuid, count = 1 }
+            end
+        end)
+    end
+    local grouped = {}
+    for id, cnt in pairs(inv.normal_items or {}) do
+        pcall(function()
+            local m = AA.Items[id]
+            if m and m.usage and m.usage.type == "open_portal" and cnt > 0 then
+                grouped[id] = { label = (m.name or id) .. " x" .. cnt, arg = id, count = cnt }
+            end
+        end)
+    end
+    for _, v in pairs(grouped) do out[#out + 1] = v end
+    return out
 end
 
 local Options = Fluent.Options
@@ -329,6 +359,85 @@ else
             end)
         end
     end)
+end
+
+-- ===== AUTO PORTAL TAB (use_portal on inventory portal items) =====
+if not AA.ok then
+    Tabs.Portal:AddParagraph({ Title = "Unavailable", Content = "AA core not loaded (wrong game or update changed paths)." })
+else
+    local portalState = { arg = nil }
+    local portalMap = {}
+
+    Tabs.Portal:AddSection("Portal")
+    local PortalDrop = Tabs.Portal:AddDropdown("PortalItem", { Title = "Portal Item", Values = {}, Multi = false })
+    local PortalInfo = Tabs.Portal:AddParagraph({ Title = "Found", Content = "..." })
+    local function refreshPortals()
+        portalMap = {}
+        local list = AA.portalItems()
+        local labels = {}
+        for _, p in ipairs(list) do
+            labels[#labels + 1] = p.label
+            portalMap[p.label] = p.arg
+        end
+        PortalDrop:SetValues(labels)
+        pcall(function() PortalInfo:SetDesc(#labels > 0 and (#labels .. " portal item(s) in inventory") or "no portal items — get one first") end)
+        if #labels > 0 and not portalState.arg then
+            portalState.arg = portalMap[labels[1]]
+            pcall(function() PortalDrop:SetValue(labels[1]) end)
+        end
+    end
+    PortalDrop:OnChanged(function(v) portalState.arg = portalMap[v] end)
+
+    local FriendsOnly = Tabs.Portal:AddToggle("PortalFriendsOnly", { Title = "Friends Only", Default = false })
+
+    local function openPortal()
+        if not portalState.arg then return false end
+        if not canFire("use_portal", 30) then return false end
+        local ok2 = false
+        if Options.PortalFriendsOnly.Value then
+            ok2 = pcall(function() AA.EP.invoke_server("use_portal", portalState.arg, { friends_only = true }) end)
+        else
+            ok2 = pcall(function() AA.EP.invoke_server("use_portal", portalState.arg) end)
+        end
+        return ok2
+    end
+
+    Tabs.Portal:AddSection("Control")
+    Tabs.Portal:AddButton({ Title = "Refresh Portals", Callback = refreshPortals })
+    Tabs.Portal:AddButton({ Title = "Open Portal Once", Callback = function()
+        if openPortal() then
+            Fluent:Notify({ Title = "Yue Hub", Content = "Portal opened", Duration = 2 })
+        else
+            Fluent:Notify({ Title = "Yue Hub", Content = "Pick a portal item first", Duration = 3 })
+        end
+    end })
+
+    Tabs.Portal:AddSection("Auto")
+    local PortalInterval = Tabs.Portal:AddSlider("PortalInterval", {
+        Title = "Retry Interval (s)",
+        Description = "Server ignores attempts while mid-run; set near your run length",
+        Default = 25, Min = 5, Max = 120, Rounding = 0,
+    })
+    local PortalAuto = Tabs.Portal:AddToggle("PortalAuto", { Title = "Auto Portal (re-open on interval)", Default = false })
+    PortalAuto:OnChanged(function(on)
+        if on then
+            task.spawn(function()
+                local opened = 0
+                while Options.PortalAuto.Value do
+                    refreshPortals()
+                    if portalState.arg and openPortal() then
+                        opened = opened + 1
+                        Fluent:Notify({ Title = "Yue Hub", Content = "Auto portal #" .. opened, Duration = 2 })
+                    end
+                    local iv = Options.PortalInterval.Value or 25
+                    local t0 = os.clock()
+                    while Options.PortalAuto.Value and os.clock() - t0 < iv do task.wait(0.5) end
+                end
+            end)
+        end
+    end)
+
+    refreshPortals()
 end
 
 -- ===== MISC TAB =====
