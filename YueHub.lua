@@ -160,6 +160,18 @@ local function partyInvite(p)
     pcall(function() ok2 = AA.EP.invoke_server("party_invite", p) == true end)
     return ok2
 end
+-- true only when p is in the SAME party as me (nil party = not mine)
+local function inMyParty(p)
+    local my = partyId()
+    return my ~= nil and partyId(p) == my
+end
+-- raw server_to_client remote (connect_endpoint rejects a 2nd callback, so we hook OnClientEvent directly)
+local function s2c(name)
+    local ok2, remote = pcall(function()
+        return RS:WaitForChild("endpoints", 10):WaitForChild("server_to_client", 10):WaitForChild(name, 10)
+    end)
+    return ok2 and remote or nil
+end
 
 Tabs.Party:AddSection("Status")
 local PartyStatus = Tabs.Party:AddParagraph({ Title = "Party", Content = "..." })
@@ -282,21 +294,26 @@ local genv = (getgenv and getgenv()) or _G
 genv.YH_HOLD_PORTAL = genv.YH_HOLD_PORTAL or false
 
 if AA.ok then
-    pcall(function()
-        AA.EP.connect_endpoint("party_invite_received", function(from)
+    -- hook the raw remote: party_invite_received carries the inviting Player
+    local inviteRemote = s2c("party_invite_received")
+    if inviteRemote then
+        inviteRemote.OnClientEvent:Connect(function(from)
             if not Options.AutoAccept.Value then return end
-            if Options.AcceptFrom.Value == "Picked Only" and not (from and isPicked(from.Name)) then return end
+            if typeof(from) ~= "Instance" or not from:IsA("Player") then return end
+            if Options.AcceptFrom.Value == "Picked Only" and not isPicked(from.Name) then return end
             if not canFire("party_accept", 15) then return end
             pcall(function() AA.EP.invoke_server("party_respond_invite", from, true) end)
             task.wait(0.4) pcall(refreshStatus)
         end)
-    end)
+    end
 
     -- track whether we're inside a run (so we only bail when actually playing)
     local inRun = false
-    pcall(function() AA.EP.connect_endpoint("matchmaking_started", function() inRun = true end) end)
-    pcall(function() AA.EP.connect_endpoint("matchmaking_ended", function() inRun = false end) end)
-    pcall(function() AA.EP.connect_endpoint("game_finished", function() inRun = false end) end)
+    do
+        local r1 = s2c("matchmaking_started"); if r1 then r1.OnClientEvent:Connect(function() inRun = true end) end
+        local r2 = s2c("matchmaking_ended");   if r2 then r2.OnClientEvent:Connect(function() inRun = false end) end
+        local r3 = s2c("game_finished");        if r3 then r3.OnClientEvent:Connect(function() inRun = false end) end
+    end
 
     local bailing = false
     local function bailToLobby()
@@ -322,10 +339,10 @@ if AA.ok then
                 end
 
                 -- re-invite picked players who are in the server but not in our party
-                if not full and AA.ok and inParty() then
+                if not full and AA.ok then
                     for _, name in ipairs(CONFIG.PickedPlayers) do
                         local p = Players:FindFirstChild(name)
-                        if p and partyId(p) ~= partyId() then
+                        if p and not inMyParty(p) then
                             partyInvite(p)
                             humanWait(0.6, 1.2)
                         end
@@ -348,7 +365,7 @@ if AA.ok then
     -- a picked member rejoins the server -> pull them back into the party
     Players.PlayerAdded:Connect(function(p)
         task.wait(rand(1.5, 3))
-        if Options.PartyGuard.Value and isPicked(p.Name) and inParty() and partyId(p) ~= partyId() then
+        if Options.PartyGuard.Value and isPicked(p.Name) and not inMyParty(p) then
             partyInvite(p)
         end
     end)
@@ -360,7 +377,7 @@ task.spawn(function()
         if Options.AutoInvite and Options.AutoInvite.Value and AA.ok then
             for _, name in ipairs(CONFIG.PickedPlayers) do
                 local p = Players:FindFirstChild(name)
-                if p and partyId(p) ~= partyId() then
+                if p and not inMyParty(p) then
                     partyInvite(p)
                     humanWait(0.6, 1.2)
                 end
@@ -620,15 +637,16 @@ else
     end)
 
     -- deterministic: re-open the moment the run ends (results -> teleport back to lobby)
-    pcall(function()
-        AA.EP.connect_endpoint("game_finished", function()
+    local finishRemote = s2c("game_finished")
+    if finishRemote then
+        finishRemote.OnClientEvent:Connect(function()
             if not Options.PortalAuto.Value then return end
             task.spawn(function()
                 task.wait(rand(3, 5)) -- let results close + portal item settle in lobby
                 autoOpenNext("finished")
             end)
         end)
-    end)
+    end
 
     refreshPortals()
 
