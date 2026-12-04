@@ -83,112 +83,142 @@ local function canFire(key, perMin)
     return true
 end
 
--- ===== PARTY TAB =====
-local PartySection1 = Tabs.Party:AddSection("Settings")
+-- ===== PARTY TAB (real endpoints: party_invite / party_respond_invite / party_leave) =====
+local function partyId(p) return (p or player):GetAttribute("PartyId") end
+local function inParty() return partyId() ~= nil end
+local function isOwner()
+    return inParty() and player:GetAttribute("PartyOwnerId") == player.UserId
+end
+local function partyMembers()
+    local id = partyId()
+    if not id then return { player } end
+    local out = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p:GetAttribute("PartyId") == id then out[#out + 1] = p end
+    end
+    return out
+end
+local function isPicked(name)
+    for _, n in ipairs(CONFIG.PickedPlayers) do if n == name then return true end end
+    return false
+end
+local function partyInvite(p)
+    if not (AA.ok and p and p.Parent) then return false end
+    if not canFire("party_invite", 20) then return false end
+    local ok2 = false
+    pcall(function() ok2 = AA.EP.invoke_server("party_invite", p) == true end)
+    return ok2
+end
 
-local JoinCreateToggle = Tabs.Party:AddToggle("JoinAndCreate", {
-    Title = "Join & Create",
-    Description = "Create party then accept joins",
-    Default = true
-})
+Tabs.Party:AddSection("Status")
+local PartyStatus = Tabs.Party:AddParagraph({ Title = "Party", Content = "..." })
+local function refreshStatus()
+    local m = partyMembers()
+    local names = {}
+    for _, p in ipairs(m) do names[#names + 1] = (p == player and (p.Name .. " (you)")) or p.Name end
+    local head = inParty() and ((isOwner() and "owner" or "member") .. " | " .. #m .. "/6") or "not in a party"
+    pcall(function() PartyStatus:SetDesc(head .. "\n" .. table.concat(names, ", ")) end)
+end
 
-local ModeDropdown = Tabs.Party:AddDropdown("PartyMode", {
-    Title = "Mode",
-    Values = {"Host", "Join"},
-    Multi = false,
-    Default = "Join"
-})
-ModeDropdown:OnChanged(function(v) CONFIG.PartyMode = v end)
-
-local AcceptFromDropdown = Tabs.Party:AddDropdown("AcceptFrom", {
-    Title = "Accept Invite From",
-    Values = {"All", "Friends", "Picked"},
-    Multi = false,
-    Default = "Picked"
-})
-
-local RegroupToggle = Tabs.Party:AddToggle("Regroup", {
-    Title = "Regroup If Disconnect",
-    Default = true
-})
-
-local WhenDropdown = Tabs.Party:AddDropdown("When", {
-    Title = "When",
-    Values = {"Leave Now", "After Match"},
-    Multi = false,
-    Default = "Leave Now"
-})
-
-local AutoInviteToggle = Tabs.Party:AddToggle("AutoInvite", {
-    Title = "Auto Invite Picked",
-    Description = "Loop invite picked players every 10-15s",
+Tabs.Party:AddSection("Auto Accept")
+local AutoAccept = Tabs.Party:AddToggle("AutoAccept", {
+    Title = "Auto Accept Invites",
+    Description = "Accept party invites the moment they arrive",
     Default = false
+})
+local AcceptFrom = Tabs.Party:AddDropdown("AcceptFrom", {
+    Title = "Accept From",
+    Values = { "Anyone", "Picked Only" },
+    Multi = false,
+    Default = "Picked Only"
 })
 
 Tabs.Party:AddSection("Players In Server")
-
 local playerDropdown = Tabs.Party:AddDropdown("PickedPlayers", {
     Title = "Picked Players",
-    Description = "Multi-select players to invite/accept from",
+    Description = "Multi-select players to invite / accept from",
     Values = {},
     Multi = true,
     Default = {}
 })
-
 local function refreshPlayerList()
     local names = {}
     for _, p in pairs(Players:GetPlayers()) do
-        if p ~= player then table.insert(names, p.Name) end
+        if p ~= player then names[#names + 1] = p.Name end
     end
     playerDropdown:SetValues(names)
 end
-
 playerDropdown:OnChanged(function(value)
     CONFIG.PickedPlayers = {}
     for name, enabled in pairs(value) do
-        if enabled then table.insert(CONFIG.PickedPlayers, name) end
+        if enabled then CONFIG.PickedPlayers[#CONFIG.PickedPlayers + 1] = name end
     end
 end)
-
 Players.PlayerAdded:Connect(function() task.wait(0.3) pcall(refreshPlayerList) end)
-Players.PlayerRemoving:Connect(function() task.wait(0.3) pcall(refreshPlayerList) end)
+Players.PlayerRemoving:Connect(function() task.wait(0.3) pcall(refreshPlayerList) pcall(refreshStatus) end)
 
 Tabs.Party:AddSection("Actions")
-
-local InviteBtn = Tabs.Party:AddButton({
+Tabs.Party:AddButton({
     Title = "Invite Picked Now",
-    Description = "Click Invite buttons in Party UI for picked players",
     Callback = function()
         task.spawn(function()
-            if #CONFIG.PickedPlayers == 0 then
-                Fluent:Notify({ Title = "Yue Hub", Content = "Pick players first", Duration = 3 })
-                return
-            end
-            local count = 0
+            if not AA.ok then Fluent:Notify({ Title = "Yue Hub", Content = "AA core not loaded", Duration = 3 }) return end
+            if #CONFIG.PickedPlayers == 0 then Fluent:Notify({ Title = "Yue Hub", Content = "Pick players first", Duration = 3 }) return end
+            local sent = 0
             for _, name in ipairs(CONFIG.PickedPlayers) do
-                humanWait(0.5, 1.2)
-                if clickInviteForName and clickInviteForName(name) then
-                    count = count + 1
+                local p = Players:FindFirstChild(name)
+                if p then
+                    humanWait(0.5, 1.2)
+                    if partyInvite(p) then sent = sent + 1 end
                 end
             end
-            Fluent:Notify({ Title = "Yue Hub", Content = "Invited " .. count .. " / " .. #CONFIG.PickedPlayers, Duration = 3 })
+            Fluent:Notify({ Title = "Yue Hub", Content = "Invited " .. sent .. " / " .. #CONFIG.PickedPlayers, Duration = 3 })
         end)
     end
 })
-
-local StartMatchBtn = Tabs.Party:AddButton({
-    Title = "Start Match",
+local AutoInvite = Tabs.Party:AddToggle("AutoInvite", {
+    Title = "Auto Invite Picked",
+    Description = "Re-invite picked players not in your party every 10-15s",
+    Default = false
+})
+Tabs.Party:AddButton({
+    Title = "Leave Party",
     Callback = function()
-        local r
-        for _, x in pairs(RS:GetDescendants()) do
-            if x:IsA("RemoteEvent") and x.Name:lower():find("start") then r = x break end
-        end
-        if r and canFire("start", 5) then
-            pcall(function() r:FireServer() end)
-            Fluent:Notify({ Title = "Yue Hub", Content = "Start fired", Duration = 2 })
-        end
+        if AA.ok then pcall(function() AA.EP.invoke_server("party_leave") end) end
+        task.wait(0.4) pcall(refreshStatus)
     end
 })
+
+if AA.ok then
+    pcall(function()
+        AA.EP.connect_endpoint("party_invite_received", function(from)
+            if not Options.AutoAccept.Value then return end
+            if Options.AcceptFrom.Value == "Picked Only" and not (from and isPicked(from.Name)) then return end
+            if not canFire("party_accept", 15) then return end
+            pcall(function() AA.EP.invoke_server("party_respond_invite", from, true) end)
+            task.wait(0.4) pcall(refreshStatus)
+        end)
+    end)
+end
+
+task.spawn(function()
+    while true do
+        pcall(refreshStatus)
+        if Options.AutoInvite and Options.AutoInvite.Value and AA.ok then
+            for _, name in ipairs(CONFIG.PickedPlayers) do
+                local p = Players:FindFirstChild(name)
+                if p and partyId(p) ~= partyId() then
+                    partyInvite(p)
+                    humanWait(0.6, 1.2)
+                end
+            end
+            task.wait(rand(10, 15))
+        else
+            task.wait(2)
+        end
+    end
+end)
+pcall(refreshPlayerList)
 
 -- ===== SUMMON FARM TAB =====
 if not AA.ok then
@@ -522,52 +552,6 @@ local function getAncestorNames(btn)
     return names
 end
 
-local partyInviteRemote = RS:WaitForChild("endpoints"):WaitForChild("client_to_server"):WaitForChild("party_invite")
-local partyRespondRemote = RS:WaitForChild("endpoints"):WaitForChild("client_to_server"):WaitForChild("party_respond_invite")
-local partyReceivedSignal = RS:WaitForChild("endpoints"):WaitForChild("server_to_client"):WaitForChild("party_invite_received")
-
-function clickInviteForName(targetName)
-    local target = Players:FindFirstChild(targetName)
-    if not target then return false end
-    local ok = pcall(function() partyInviteRemote:InvokeServer(target) end)
-    return ok
-end
-
-partyReceivedSignal.OnClientEvent:Connect(function(...)
-    local args = {...}
-    local fromName
-    for _, a in ipairs(args) do
-        if typeof(a) == "Instance" and a:IsA("Player") then
-            fromName = a.Name break
-        elseif type(a) == "string" and Players:FindFirstChild(a) then
-            fromName = a break
-        elseif type(a) == "table" then
-            for _, v in pairs(a) do
-                if typeof(v) == "Instance" and v:IsA("Player") then fromName = v.Name break end
-                if type(v) == "string" and Players:FindFirstChild(v) then fromName = v break end
-            end
-        end
-    end
-    if not fromName then return end
-    local mode = Options.AcceptFrom.Value
-    local accept = false
-    if mode == "All" then accept = true
-    elseif mode == "Friends" then
-        local p = Players:FindFirstChild(fromName)
-        if p then accept = player:IsFriendsWith(p.UserId) end
-    elseif mode == "Picked" then
-        for _, n in ipairs(CONFIG.PickedPlayers) do
-            if n:lower() == fromName:lower() then accept = true break end
-        end
-    end
-    if accept and canFire("accept", 10) then
-        humanWait(0.6, 1.4)
-        local p = Players:FindFirstChild(fromName)
-        pcall(function() partyRespondRemote:InvokeServer(p, true) end)
-        Fluent:Notify({ Title = "Yue Hub", Content = "Accepted invite from " .. fromName, Duration = 3 })
-    end
-end)
-
 player.Idled:Connect(function()
     if not Options.AntiAFK.Value then return end
     pcall(function()
@@ -580,33 +564,6 @@ game:GetService("GuiService").ErrorMessageChanged:Connect(function(msg)
     if Options.AutoReconnect.Value and msg and msg ~= "" then
         task.wait(rand(2, 4))
         pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
-    end
-end)
-
-local function shouldAccept(fromName)
-    local mode = Options.AcceptFrom.Value
-    if mode == "All" then return true end
-    if mode == "Friends" then
-        local p = Players:FindFirstChild(fromName)
-        if p then return player:IsFriendsWith(p.UserId) end
-        return false
-    end
-    if mode == "Picked" then
-        for _, n in ipairs(CONFIG.PickedPlayers) do
-            if n:lower() == fromName:lower() then return true end
-        end
-    end
-    return false
-end
-
-task.spawn(function()
-    while task.wait(rand(10, 18)) do
-        if Options.AutoInvite.Value and #CONFIG.PickedPlayers > 0 then
-            for _, name in ipairs(CONFIG.PickedPlayers) do
-                humanWait(1.0, 2.0)
-                clickInviteForName(name)
-            end
-        end
     end
 end)
 
