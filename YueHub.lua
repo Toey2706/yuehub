@@ -733,12 +733,32 @@ player.Idled:Connect(function()
     end)
 end)
 
-game:GetService("GuiService").ErrorMessageChanged:Connect(function(msg)
-    if Options.AutoReconnect.Value and msg and msg ~= "" then
+do
+    local reconnecting = false
+    local function rejoin()
+        if reconnecting or not Options.AutoReconnect.Value then return end
+        reconnecting = true
         task.wait(rand(2, 4))
-        pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
+        -- same server first; if it's gone, fall back to a fresh server of the same place
+        local ok = pcall(function()
+            TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
+        end)
+        if not ok then
+            pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
+        end
     end
-end)
+    game:GetService("GuiService").ErrorMessageChanged:Connect(function(msg)
+        if msg and msg ~= "" then rejoin() end
+    end)
+    -- a failed teleport leaves you stranded: retry into a fresh server
+    TeleportService.TeleportInitFailed:Connect(function()
+        reconnecting = false
+        task.wait(rand(2, 4))
+        if Options.AutoReconnect.Value then
+            pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
+        end
+    end)
+end
 
 task.spawn(function()
     while task.wait(rand(5, 10)) do
