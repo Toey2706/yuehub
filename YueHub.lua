@@ -419,22 +419,41 @@ else
         Default = 25, Min = 5, Max = 120, Rounding = 0,
     })
     local PortalAuto = Tabs.Portal:AddToggle("PortalAuto", { Title = "Auto Portal (re-open on interval)", Default = false })
+    local autoOpened = 0
+    local function autoOpenNext(tag)
+        if not Options.PortalAuto.Value then return end
+        refreshPortals()
+        if portalState.arg and openPortal() then
+            autoOpened = autoOpened + 1
+            Fluent:Notify({ Title = "Yue Hub", Content = "Auto portal #" .. autoOpened .. " (" .. tag .. ")", Duration = 2 })
+        end
+    end
+
     PortalAuto:OnChanged(function(on)
         if on then
+            autoOpened = 0
             task.spawn(function()
-                local opened = 0
+                autoOpenNext("start")
+                -- interval acts as safety net; game_finished is the real trigger
                 while Options.PortalAuto.Value do
-                    refreshPortals()
-                    if portalState.arg and openPortal() then
-                        opened = opened + 1
-                        Fluent:Notify({ Title = "Yue Hub", Content = "Auto portal #" .. opened, Duration = 2 })
-                    end
                     local iv = Options.PortalInterval.Value or 25
                     local t0 = os.clock()
                     while Options.PortalAuto.Value and os.clock() - t0 < iv do task.wait(0.5) end
+                    if Options.PortalAuto.Value then autoOpenNext("interval") end
                 end
             end)
         end
+    end)
+
+    -- deterministic: re-open the moment the run ends (results -> teleport back to lobby)
+    pcall(function()
+        AA.EP.connect_endpoint("game_finished", function()
+            if not Options.PortalAuto.Value then return end
+            task.spawn(function()
+                task.wait(rand(3, 5)) -- let results close + portal item settle in lobby
+                autoOpenNext("finished")
+            end)
+        end)
     end)
 
     refreshPortals()
