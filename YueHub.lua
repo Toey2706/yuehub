@@ -488,52 +488,83 @@ end
 if not AA.ok then
     Tabs.Portal:AddParagraph({ Title = "Unavailable", Content = "AA core not loaded (wrong game or update changed paths)." })
 else
-    -- portalState.arg = value passed to use_portal (uuid for unique / id for normal, changes per item)
-    -- portalState.pref = item_id of the chosen portal TYPE (stable, persisted across hops)
-    local portalState = { arg = nil, pref = SAVED.portalPref }
-    local portalMap, portalIds = {}, {}
+    -- prefs = list of selected portal TYPES (item_id, stable across hops). multiple doors supported.
+    -- arg passed to use_portal = uuid (unique) / id (normal) resolved live each open.
+    local portalState = { prefs = SAVED.portalPrefs or (SAVED.portalPref and { SAVED.portalPref }) or {}, rot = 0 }
+    local portalMap, portalIds = {}, {}       -- label -> arg, label -> id (current inventory)
+    local function hasPref(id)
+        for _, pid in ipairs(portalState.prefs) do if pid == id then return true end end
+        return false
+    end
 
     Tabs.Portal:AddSection("Portal")
-    local PortalDrop = Tabs.Portal:AddDropdown("PortalItem", { Title = "Portal Item", Values = {}, Multi = false })
+    local PortalDrop = Tabs.Portal:AddDropdown("PortalItem", { Title = "Portal Doors", Description = "Pick one or more — auto rotates through them", Values = {}, Multi = true, Default = {} })
     local PortalInfo = Tabs.Portal:AddParagraph({ Title = "Found", Content = "..." })
+    local refreshing = false
     local function refreshPortals()
         portalMap, portalIds = {}, {}
         local list = AA.portalItems()
-        local labels, prefLabel = {}, nil
+        local labels, reselect = {}, {}
         for _, p in ipairs(list) do
             labels[#labels + 1] = p.label
             portalMap[p.label] = p.arg
             portalIds[p.label] = p.id
-            if portalState.pref and p.id == portalState.pref then prefLabel = p.label end
+            if hasPref(p.id) then reselect[p.label] = true end
         end
         PortalDrop:SetValues(labels)
         pcall(function() PortalInfo:SetDesc(#labels > 0 and (#labels .. " portal item(s) in inventory") or "no portal items — get one first") end)
-        -- lock onto the preferred type across hops; else fall back to first available
-        local pick = prefLabel or (not portalState.arg and labels[1]) or nil
-        if pick then
-            portalState.arg = portalMap[pick]
-            portalState.pref = portalIds[pick]
-            pcall(function() PortalDrop:SetValue(pick) end)
+        -- default: if nothing chosen yet, select everything available
+        if #portalState.prefs == 0 and #labels > 0 then
+            for _, l in ipairs(labels) do reselect[l] = true; portalState.prefs[#portalState.prefs + 1] = portalIds[l] end
         end
+        refreshing = true
+        pcall(function() PortalDrop:SetValue(reselect) end)
+        refreshing = false
     end
     PortalDrop:OnChanged(function(v)
-        portalState.arg = portalMap[v]
-        portalState.pref = portalIds[v]
-        SAVED.portalPref = portalState.pref
+        if refreshing then return end
+        portalState.prefs = {}
+        for label, on in pairs(v) do
+            if on and portalIds[label] then portalState.prefs[#portalState.prefs + 1] = portalIds[label] end
+        end
+        SAVED.portalPrefs = portalState.prefs
+        SAVED.portalPref = nil
         cfgWrite()
     end)
 
     local FriendsOnly = Tabs.Portal:AddToggle("PortalFriendsOnly", { Title = "Friends Only", Default = SAVED.portalFriends == true })
     FriendsOnly:OnChanged(function(v) SAVED.portalFriends = v cfgWrite() end)
+    local NeedParty = Tabs.Portal:AddToggle("PortalNeedParty", {
+        Title = "Only When Party Full",
+        Description = "Hold the door until party reaches Expected Party Size",
+        Default = SAVED.portalNeedParty == true
+    })
+    NeedParty:OnChanged(function(v) SAVED.portalNeedParty = v cfgWrite() end)
 
+    local function partyFull()
+        local need = (Options.GuardSize and Options.GuardSize.Value) or 2
+        return #partyMembers() >= need
+    end
+    -- round-robin the next available arg among selected doors
+    local function pickNextArg()
+        local avail = {}
+        for label, id in pairs(portalIds) do
+            if (#portalState.prefs == 0) or hasPref(id) then avail[#avail + 1] = portalMap[label] end
+        end
+        if #avail == 0 then return nil end
+        portalState.rot = (portalState.rot % #avail) + 1
+        return avail[portalState.rot]
+    end
     local function openPortal()
-        if not portalState.arg then return false end
+        if Options.PortalNeedParty.Value and not partyFull() then return false end
+        local arg = pickNextArg()
+        if not arg then return false end
         if not canFire("use_portal", 30) then return false end
         local ok2 = false
         if Options.PortalFriendsOnly.Value then
-            ok2 = pcall(function() AA.EP.invoke_server("use_portal", portalState.arg, { friends_only = true }) end)
+            ok2 = pcall(function() AA.EP.invoke_server("use_portal", arg, { friends_only = true }) end)
         else
-            ok2 = pcall(function() AA.EP.invoke_server("use_portal", portalState.arg) end)
+            ok2 = pcall(function() AA.EP.invoke_server("use_portal", arg) end)
         end
         return ok2
     end
@@ -543,8 +574,10 @@ else
     Tabs.Portal:AddButton({ Title = "Open Portal Once", Callback = function()
         if openPortal() then
             Fluent:Notify({ Title = "Yue Hub", Content = "Portal opened", Duration = 2 })
+        elseif Options.PortalNeedParty.Value and not partyFull() then
+            Fluent:Notify({ Title = "Yue Hub", Content = "Waiting for full party", Duration = 3 })
         else
-            Fluent:Notify({ Title = "Yue Hub", Content = "Pick a portal item first", Duration = 3 })
+            Fluent:Notify({ Title = "Yue Hub", Content = "Pick a portal door first", Duration = 3 })
         end
     end })
 
@@ -560,9 +593,9 @@ else
     local genv2 = (getgenv and getgenv()) or _G
     local function autoOpenNext(tag)
         if not Options.PortalAuto.Value then return end
-        if genv2.YH_HOLD_PORTAL then return end -- party guard: wait until party is full
+        if genv2.YH_HOLD_PORTAL then return end -- party guard tab: wait until party is full
         refreshPortals()
-        if portalState.arg and openPortal() then
+        if openPortal() then
             autoOpened = autoOpened + 1
             Fluent:Notify({ Title = "Yue Hub", Content = "Auto portal #" .. autoOpened .. " (" .. tag .. ")", Duration = 2 })
         end
